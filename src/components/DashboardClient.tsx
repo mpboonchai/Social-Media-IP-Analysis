@@ -34,6 +34,7 @@ import CountryIspStatsView from "./CountryIspStatsView";
 import ScammerCasesSheet from "./ScammerCasesSheet";
 import ZipUploadModal from "./ZipUploadModal";
 import SubpoenaBatchModal from "./SubpoenaBatchModal";
+import PageAdminsView from "./PageAdminsView";
 import { formatDateDMY, formatDateTimeDMY, getCaseWindowHighlight, isTrueDtacOver20dResult } from "@/lib/date-format";
 
 type IpEventRow = ExcelEventRow;
@@ -182,7 +183,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
   const [loadingMore, setLoadingMore] = useState(false);
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [activeView, setActiveView] = useState<"dashboard" | "analytics" | "excel" | "scammers">("dashboard");
+  const [activeView, setActiveView] = useState<"dashboard" | "analytics" | "excel" | "scammers" | "admins">("dashboard");
   const [lastRefreshed, setLastRefreshed] = useState("");
 
   // Filters
@@ -1491,6 +1492,17 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
             >
               <ShieldAlert className="w-4 h-4" /> เคส Scammers
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveView("admins")}
+              className={`px-3 py-2 rounded-lg text-xs sm:text-sm font-bold flex items-center gap-1.5 transition ${
+                activeView === "admins"
+                  ? "bg-[#ffd000] text-[#05112b] shadow"
+                  : "text-blue-200 hover:bg-[#10285e]"
+              }`}
+            >
+              <Users className="w-4 h-4" /> แอดมินเพจ / บัญชี
+            </button>
           </div>
 
           <div className="flex items-center gap-2 text-xs">
@@ -1702,6 +1714,15 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
             onOpenImport={() => {
               setCasesMsg("");
               setCasesOpen(true);
+            }}
+          />
+        ) : activeView === "admins" ? (
+          <PageAdminsView
+            onJumpToAccount={(accName) => {
+              setSearch(accName);
+              setDebouncedSearch(accName);
+              setOffset(0);
+              setActiveView("dashboard");
             }}
           />
         ) : activeView === "excel" ? (

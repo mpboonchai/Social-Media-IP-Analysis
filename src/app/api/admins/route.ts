@@ -49,6 +49,7 @@ export interface SharedAdminSummary {
     target_id: string;
     scammer_case: string;
     inst_id: string;
+    tpo_code: string;
     source_files: string;
     event_count: number;
   }>;
@@ -71,6 +72,18 @@ interface CachedAdminsPayload {
 
 const CACHE_TTL_MS = 60_000;
 const gCache = globalThis as unknown as { __pageAdminsCache?: CachedAdminsPayload };
+
+function dedupeSlashTokens(raw: string): string {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of String(raw || "").split(/\s*\/\s*/)) {
+    const t = part.trim();
+    if (!t || seen.has(t)) continue;
+    seen.add(t);
+    out.push(t);
+  }
+  return out.join(" / ");
+}
 
 function parseAdminToken(raw: string): { key: string; display: string; uid: string } | null {
   const cleaned = String(raw || "").replace(/\s+/g, " ").trim();
@@ -117,8 +130,8 @@ async function loadAllAdminStats(force = false): Promise<CachedAdminsPayload> {
         sa.meta_account_type,
         COUNT(e.id) AS total_events,
         MAX(e.scammer_case) AS scammer_case,
-        MAX(e.inst_id) AS inst_id,
-        MAX(e.tpo_code) AS tpo_code,
+        GROUP_CONCAT(DISTINCT NULLIF(TRIM(e.inst_id), '') SEPARATOR ' / ') AS inst_id,
+        GROUP_CONCAT(DISTINCT NULLIF(TRIM(e.tpo_code), '') SEPARATOR ' / ') AS tpo_code,
         MAX(e.team) AS team,
         MAX(e.reported_date) AS reported_date,
         DATE_FORMAT(MIN(e.event_local), '%Y-%m-%d') AS first_seen,
@@ -228,8 +241,8 @@ async function loadAllAdminStats(force = false): Promise<CachedAdminsPayload> {
       account_identifier: String(r.account_identifier || ""),
       target_id: String(r.target_id || ""),
       scammer_case: String(r.scammer_case || ""),
-      inst_id: String(r.inst_id || ""),
-      tpo_code: String(r.tpo_code || ""),
+      inst_id: dedupeSlashTokens(String(r.inst_id || "")),
+      tpo_code: dedupeSlashTokens(String(r.tpo_code || "")),
       team: String(r.team || ""),
       reported_date: String(r.reported_date || ""),
       total_events: Number(r.total_events || 0),
@@ -264,6 +277,7 @@ async function loadAllAdminStats(force = false): Promise<CachedAdminsPayload> {
         target_id: acc.target_id,
         scammer_case: acc.scammer_case,
         inst_id: acc.inst_id,
+        tpo_code: acc.tpo_code,
         source_files: acc.source_files,
         event_count: evCnt,
       });

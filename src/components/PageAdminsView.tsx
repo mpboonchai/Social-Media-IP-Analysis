@@ -132,6 +132,7 @@ export default function PageAdminsView({ onJumpToAccount }: Props) {
             p.account_name.toLowerCase().includes(q) ||
             p.target_id.toLowerCase().includes(q) ||
             p.inst_id.toLowerCase().includes(q) ||
+            p.tpo_code.toLowerCase().includes(q) ||
             p.source_files.toLowerCase().includes(q)
         );
         if (!hitSelf && !hitPage) return false;
@@ -151,7 +152,8 @@ export default function PageAdminsView({ onJumpToAccount }: Props) {
       "เพจ / บัญชี",
       "ชื่อไฟล์",
       "Target ID",
-      "Case ID (INST)",
+      "เลข Case ID (TPO)",
+      "INST ID",
       "Scammer",
       "Team",
       "จำนวนแอดมิน (คน)",
@@ -164,6 +166,7 @@ export default function PageAdminsView({ onJumpToAccount }: Props) {
       a.account_name,
       a.source_files,
       a.target_id,
+      a.tpo_code,
       a.inst_id,
       a.scammer_case,
       a.team,
@@ -369,7 +372,8 @@ export default function PageAdminsView({ onJumpToAccount }: Props) {
                   <th className="px-3 py-3 min-w-[240px]">เพจ / บัญชีโซเชียล</th>
                   <th className="px-3 py-3 min-w-[170px]">ชื่อไฟล์</th>
                   <th className="px-3 py-3">แพลตฟอร์ม / ประเภท</th>
-                  <th className="px-3 py-3">Case ID / Scammer</th>
+                  <th className="px-3 py-3 min-w-[145px]">เลข Case ID</th>
+                  <th className="px-3 py-3">INST / Scammer</th>
                   <th className="px-3 py-3 text-center min-w-[155px] text-[#ffd000]">จำนวนแอดมิน (คน)</th>
                   <th className="px-3 py-3 text-right">IP Events</th>
                   <th className="px-3 py-3">ช่วงวันที่พบ IP</th>
@@ -419,6 +423,12 @@ export default function PageAdminsView({ onJumpToAccount }: Props) {
                               {acc.meta_account_type}
                             </span>
                           )}
+                        </td>
+                        <td
+                          className="px-3 py-2.5 max-w-[200px] font-mono text-[11px] text-amber-200 truncate"
+                          title={acc.tpo_code || ""}
+                        >
+                          {acc.tpo_code || <span className="text-slate-500">—</span>}
                         </td>
                         <td className="px-3 py-2.5 whitespace-nowrap">
                           <div className="flex items-center gap-1.5 flex-wrap">
@@ -484,7 +494,7 @@ export default function PageAdminsView({ onJumpToAccount }: Props) {
 
                       {isOpen && acc.admins.length > 0 && (
                         <tr className="bg-[#05112b]">
-                          <td colSpan={9} className="px-5 py-3 border-l-4 border-l-[#ffd000]">
+                          <td colSpan={10} className="px-5 py-3 border-l-4 border-l-[#ffd000]">
                             <div className="text-[11px] font-bold text-[#ffd000] mb-2 flex items-center gap-1.5">
                               <UserCheck className="w-3.5 h-3.5" /> รายชื่อแอดมินทั้งหมดของเพจนี้ ({acc.admins.length} คน)
                             </div>
@@ -518,7 +528,7 @@ export default function PageAdminsView({ onJumpToAccount }: Props) {
                 })}
                 {filteredAccounts.length === 0 && (
                   <tr>
-                    <td colSpan={9} className="py-10 text-center text-blue-300">
+                    <td colSpan={10} className="py-10 text-center text-blue-300">
                       ไม่พบเพจหรือบัญชีที่ตรงกับเงื่อนไขการค้นหา
                     </td>
                   </tr>
@@ -600,6 +610,7 @@ export default function PageAdminsView({ onJumpToAccount }: Props) {
                                     </div>
                                     <div className="text-[11px] text-blue-300 font-mono">
                                       {p.platform} · {fmt(p.event_count)} IP
+                                      {p.tpo_code ? ` · Case ID: ${p.tpo_code}` : ""}
                                       {p.inst_id ? ` · INST: ${p.inst_id}` : ""}
                                       {p.scammer_case ? " · Scammer" : ""}
                                     </div>

@@ -30,6 +30,7 @@ export interface AccountAdminSummary {
   total_events: number;
   first_seen: string;
   last_seen: string;
+  source_files: string;
   admin_count: number;
   admins: AdminDetailItem[];
 }
@@ -48,6 +49,7 @@ export interface SharedAdminSummary {
     target_id: string;
     scammer_case: string;
     inst_id: string;
+    source_files: string;
     event_count: number;
   }>;
 }
@@ -120,7 +122,8 @@ async function loadAllAdminStats(force = false): Promise<CachedAdminsPayload> {
         MAX(e.team) AS team,
         MAX(e.reported_date) AS reported_date,
         DATE_FORMAT(MIN(e.event_local), '%Y-%m-%d') AS first_seen,
-        DATE_FORMAT(MAX(e.event_local), '%Y-%m-%d') AS last_seen
+        DATE_FORMAT(MAX(e.event_local), '%Y-%m-%d') AS last_seen,
+        GROUP_CONCAT(DISTINCT NULLIF(TRIM(e.source_zip), '') SEPARATOR ' / ') AS source_files
       FROM social_accounts sa
       LEFT JOIN ip_events e ON e.account_id = sa.id
       GROUP BY sa.id
@@ -232,6 +235,7 @@ async function loadAllAdminStats(force = false): Promise<CachedAdminsPayload> {
       total_events: Number(r.total_events || 0),
       first_seen: String(r.first_seen || ""),
       last_seen: String(r.last_seen || ""),
+      source_files: String(r.source_files || ""),
       admin_count: admins.length,
       admins,
     };
@@ -260,6 +264,7 @@ async function loadAllAdminStats(force = false): Promise<CachedAdminsPayload> {
         target_id: acc.target_id,
         scammer_case: acc.scammer_case,
         inst_id: acc.inst_id,
+        source_files: acc.source_files,
         event_count: evCnt,
       });
     }

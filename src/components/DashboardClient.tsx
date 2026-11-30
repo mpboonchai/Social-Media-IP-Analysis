@@ -1997,6 +1997,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
                       </div>
                     </th>
                     <th className="px-3 py-3">ผลลัพธ์</th>
+                    <th className="px-3 py-3">ชื่อไฟล์</th>
                     {user.role === "master_admin" && <th className="px-3 py-3">จัดการ</th>}
                   </tr>
                 </thead>
@@ -2113,6 +2114,15 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
                         <td className="px-3 py-2.5 font-mono text-blue-100">{row.letter_number || "—"}</td>
                         <td className="px-3 py-2.5 max-w-[200px] truncate text-blue-100" title={row.result || ""}>
                           {row.result || "—"}
+                        </td>
+                        <td
+                          className="px-3 py-2.5 max-w-[210px] truncate font-mono text-[11px] text-sky-200"
+                          title={[row.source_zip, row.source_pdf].filter(Boolean).join(" / ")}
+                        >
+                          <div className="truncate">{row.source_zip || "—"}</div>
+                          {row.source_pdf && row.source_pdf !== row.source_zip && (
+                            <div className="text-[10px] text-blue-300/75 truncate">{row.source_pdf}</div>
+                          )}
                         </td>
                         {user.role === "master_admin" && (
                           <td className="px-3 py-2.5">

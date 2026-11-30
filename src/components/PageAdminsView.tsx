@@ -101,7 +101,8 @@ export default function PageAdminsView({ onJumpToAccount }: Props) {
           a.target_id.toLowerCase().includes(q) ||
           a.inst_id.toLowerCase().includes(q) ||
           a.tpo_code.toLowerCase().includes(q) ||
-          a.team.toLowerCase().includes(q);
+          a.team.toLowerCase().includes(q) ||
+          a.source_files.toLowerCase().includes(q);
         const inAdmins = a.admins.some(
           (ad) => ad.display_name.toLowerCase().includes(q) || ad.uid.toLowerCase().includes(q)
         );
@@ -130,7 +131,8 @@ export default function PageAdminsView({ onJumpToAccount }: Props) {
           (p) =>
             p.account_name.toLowerCase().includes(q) ||
             p.target_id.toLowerCase().includes(q) ||
-            p.inst_id.toLowerCase().includes(q)
+            p.inst_id.toLowerCase().includes(q) ||
+            p.source_files.toLowerCase().includes(q)
         );
         if (!hitSelf && !hitPage) return false;
       }
@@ -147,6 +149,7 @@ export default function PageAdminsView({ onJumpToAccount }: Props) {
       "แพลตฟอร์ม",
       "ประเภทบัญชี",
       "เพจ / บัญชี",
+      "ชื่อไฟล์",
       "Target ID",
       "Case ID (INST)",
       "Scammer",
@@ -159,6 +162,7 @@ export default function PageAdminsView({ onJumpToAccount }: Props) {
       a.platform,
       a.meta_account_type || "",
       a.account_name,
+      a.source_files,
       a.target_id,
       a.inst_id,
       a.scammer_case,
@@ -362,7 +366,8 @@ export default function PageAdminsView({ onJumpToAccount }: Props) {
               <thead className="bg-[#05112b] text-blue-200 border-b border-[#ffd000]/40">
                 <tr>
                   <th className="px-3 py-3 w-10 text-center">#</th>
-                  <th className="px-3 py-3 min-w-[260px]">เพจ / บัญชีโซเชียล</th>
+                  <th className="px-3 py-3 min-w-[240px]">เพจ / บัญชีโซเชียล</th>
+                  <th className="px-3 py-3 min-w-[170px]">ชื่อไฟล์</th>
                   <th className="px-3 py-3">แพลตฟอร์ม / ประเภท</th>
                   <th className="px-3 py-3">Case ID / Scammer</th>
                   <th className="px-3 py-3 text-center min-w-[155px] text-[#ffd000]">จำนวนแอดมิน (คน)</th>
@@ -394,13 +399,16 @@ export default function PageAdminsView({ onJumpToAccount }: Props) {
                         } hover:bg-[#122b63]/80 transition-colors`}
                       >
                         <td className="px-3 py-2.5 text-center font-mono text-blue-300">{idx + 1}</td>
-                        <td className="px-3 py-2.5 max-w-[340px]">
+                        <td className="px-3 py-2.5 max-w-[300px]">
                           <div className="font-semibold text-white truncate" title={acc.account_name}>
                             {acc.account_name}
                           </div>
                           {acc.target_id && (
                             <div className="text-[11px] font-mono text-blue-300/80">ID: {acc.target_id}</div>
                           )}
+                        </td>
+                        <td className="px-3 py-2.5 max-w-[210px] font-mono text-[11px] text-sky-200 truncate" title={acc.source_files || ""}>
+                          {acc.source_files || "—"}
                         </td>
                         <td className="px-3 py-2.5 whitespace-nowrap">
                           <span className="px-2 py-0.5 rounded bg-[#133273] text-[#ffd000] font-semibold mr-1.5">
@@ -476,7 +484,7 @@ export default function PageAdminsView({ onJumpToAccount }: Props) {
 
                       {isOpen && acc.admins.length > 0 && (
                         <tr className="bg-[#05112b]">
-                          <td colSpan={8} className="px-5 py-3 border-l-4 border-l-[#ffd000]">
+                          <td colSpan={9} className="px-5 py-3 border-l-4 border-l-[#ffd000]">
                             <div className="text-[11px] font-bold text-[#ffd000] mb-2 flex items-center gap-1.5">
                               <UserCheck className="w-3.5 h-3.5" /> รายชื่อแอดมินทั้งหมดของเพจนี้ ({acc.admins.length} คน)
                             </div>
@@ -510,7 +518,7 @@ export default function PageAdminsView({ onJumpToAccount }: Props) {
                 })}
                 {filteredAccounts.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="py-10 text-center text-blue-300">
+                    <td colSpan={9} className="py-10 text-center text-blue-300">
                       ไม่พบเพจหรือบัญชีที่ตรงกับเงื่อนไขการค้นหา
                     </td>
                   </tr>
@@ -595,6 +603,11 @@ export default function PageAdminsView({ onJumpToAccount }: Props) {
                                       {p.inst_id ? ` · INST: ${p.inst_id}` : ""}
                                       {p.scammer_case ? " · Scammer" : ""}
                                     </div>
+                                    {p.source_files && (
+                                      <div className="text-[10px] text-sky-200/80 font-mono truncate mt-0.5" title={p.source_files}>
+                                        ไฟล์: {p.source_files}
+                                      </div>
+                                    )}
                                   </div>
                                   {onJumpToAccount && (
                                     <button

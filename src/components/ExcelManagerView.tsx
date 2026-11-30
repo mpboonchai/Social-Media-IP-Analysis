@@ -420,7 +420,20 @@ export default function ExcelManagerView({
           <table className="w-full text-left text-xs border-collapse whitespace-nowrap">
             <thead className="bg-[#05112b] text-blue-200 sticky top-0 z-20 border-b border-[#ffd000]/40">
               <tr>
-                <th className="sticky left-0 z-30 bg-[#05112b] px-2.5 py-2.5 border-r border-[#1a346e] min-w-[156px] w-[156px]">
+                {isAdmin && (
+                  <th
+                    className="sticky left-0 z-30 bg-[#05112b] px-2 py-2.5 border-r border-[#1a346e] text-center min-w-[40px] w-[40px]"
+                    title="เลือกทั้งหมดเพื่อออกหมายเรียกขอข้อมูล / กำหนดสถานะพร้อมกัน"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={records.length > 0 && selectedKeys.length === records.length}
+                      onChange={toggleSelectAll}
+                      className="accent-[#ffd000] w-3.5 h-3.5 cursor-pointer"
+                    />
+                  </th>
+                )}
+                <th className={`sticky ${isAdmin ? "left-[40px]" : "left-0"} z-30 bg-[#05112b] px-2.5 py-2.5 border-r border-[#1a346e] min-w-[156px] w-[156px]`}>
                   <div className="inline-flex items-center gap-1">
                     <span className="cursor-pointer hover:text-[#ffd000] inline-flex items-center gap-1" onClick={() => onSort("local_time")}>
                       เวลา UTC+7 <ArrowUpDown className="w-3 h-3" />{sortIndicator("local_time")}
@@ -428,25 +441,15 @@ export default function ExcelManagerView({
                     <ColumnFilterPopover columnKey="local_date" title="วันที่ (UTC+7)" options={opts.local_date} selected={colFilters.local_date} onApply={(v) => onColFilterChange("local_date", v)} />
                   </div>
                 </th>
-                <th className="sticky left-[156px] z-30 bg-[#05112b] px-2.5 py-2.5 border-r border-[#1a346e] min-w-[148px] w-[148px]">
+                <th className={`sticky ${isAdmin ? "left-[196px]" : "left-[156px]"} z-30 bg-[#05112b] px-2.5 py-2.5 border-r border-[#1a346e] min-w-[148px] w-[148px]`}>
                   <div className="inline-flex items-center gap-1">
                     <span className="text-[#ffd000]">IP</span>
                     <ColumnFilterPopover columnKey="ip" title="IP" options={opts.ip} selected={colFilters.ip} onApply={(v) => onColFilterChange("ip", v)} />
                   </div>
                 </th>
-                <th className="sticky left-[304px] z-30 bg-[#05112b] px-2 py-2.5 border-r-2 border-r-[#ffd000]/60 min-w-[68px] w-[68px] text-center text-[#ffd000]">
+                <th className={`sticky ${isAdmin ? "left-[344px]" : "left-[304px]"} z-30 bg-[#05112b] px-2 py-2.5 border-r-2 border-r-[#ffd000]/60 min-w-[68px] w-[68px] text-center text-[#ffd000]`}>
                   Port
                 </th>
-                {isAdmin && (
-                  <th className="px-2 py-2.5 border-r border-[#1a346e] text-center w-9">
-                    <input
-                      type="checkbox"
-                      checked={records.length > 0 && selectedKeys.length === records.length}
-                      onChange={toggleSelectAll}
-                      className="accent-[#ffd000]"
-                    />
-                  </th>
-                )}
                 <th className="px-2 py-2.5 border-r border-[#1a346e] text-slate-400 text-center w-10">#</th>
                 <th className="px-2.5 py-2.5 border-r border-[#1a346e]">เวลา UTC</th>
                 <th className="px-2.5 py-2.5 border-r border-[#1a346e]">
@@ -588,20 +591,25 @@ export default function ExcelManagerView({
                   : "";
                 return (
                   <tr key={row.record_key} className={`${rowBg} transition-colors`}>
-                    <td className={`sticky left-0 z-10 ${stickyBg} px-2.5 py-1.5 border-r border-[#163066] font-mono text-blue-100 min-w-[156px] w-[156px] ${leftAccent}`}>
-                      {formatDateTimeDMY(row.local_time)}
-                    </td>
-                    <td className={`sticky left-[156px] z-10 ${stickyBg} px-2.5 py-1.5 border-r border-[#163066] font-mono text-[#ffd000] font-semibold min-w-[148px] w-[148px] max-w-[148px] truncate`} title={row.ip || ""}>
-                      {row.ip || "—"}
-                    </td>
-                    <td className={`sticky left-[304px] z-10 ${stickyBg} px-2 py-1.5 border-r-2 border-r-[#ffd000]/60 font-mono text-blue-200 text-center min-w-[68px] w-[68px]`}>
-                      {row.port ?? "—"}
-                    </td>
                     {isAdmin && (
-                      <td className="px-2 py-1.5 border-r border-[#163066] text-center">
-                        <input type="checkbox" checked={isSelected} onChange={() => toggleRow(row.record_key)} className="accent-[#ffd000]" />
+                      <td className={`sticky left-0 z-10 ${stickyBg} ${leftAccent} px-2 py-1.5 border-r border-[#163066] text-center min-w-[40px] w-[40px]`}>
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleRow(row.record_key)}
+                          className="accent-[#ffd000] w-3.5 h-3.5 cursor-pointer"
+                        />
                       </td>
                     )}
+                    <td className={`sticky ${isAdmin ? "left-[40px]" : "left-0"} z-10 ${stickyBg} ${!isAdmin ? leftAccent : ""} px-2.5 py-1.5 border-r border-[#163066] font-mono text-blue-100 min-w-[156px] w-[156px]`}>
+                      {formatDateTimeDMY(row.local_time)}
+                    </td>
+                    <td className={`sticky ${isAdmin ? "left-[196px]" : "left-[156px]"} z-10 ${stickyBg} px-2.5 py-1.5 border-r border-[#163066] font-mono text-[#ffd000] font-semibold min-w-[148px] w-[148px] max-w-[148px] truncate`} title={row.ip || ""}>
+                      {row.ip || "—"}
+                    </td>
+                    <td className={`sticky ${isAdmin ? "left-[344px]" : "left-[304px]"} z-10 ${stickyBg} px-2 py-1.5 border-r-2 border-r-[#ffd000]/60 font-mono text-blue-200 text-center min-w-[68px] w-[68px]`}>
+                      {row.port ?? "—"}
+                    </td>
                     <td className="px-2 py-1.5 border-r border-[#163066] text-center font-mono text-slate-400">{idx + 1}</td>
                     <td className="px-2.5 py-1.5 border-r border-[#163066] font-mono text-slate-400">{formatDateTimeDMY(row.utc_at)}</td>
                     <td className="px-2.5 py-1.5 border-r border-[#163066]">

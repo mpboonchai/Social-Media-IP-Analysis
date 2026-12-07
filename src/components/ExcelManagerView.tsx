@@ -86,6 +86,7 @@ interface RowDraft {
 
 interface ExcelManagerViewProps {
   records: ExcelEventRow[];
+  totalFilteredCount?: number;
   isAdmin: boolean;
   sortBy: string;
   sortDir: "asc" | "desc";
@@ -102,6 +103,7 @@ const uniq = (arr: Array<string | null | undefined>) =>
 
 export default function ExcelManagerView({
   records,
+  totalFilteredCount,
   isAdmin,
   sortBy,
   sortDir,
@@ -280,9 +282,10 @@ export default function ExcelManagerView({
           <button
             type="button"
             onClick={onExportExcel}
+            title="ส่งออกข้อมูลที่กรองอยู่ทั้งหมดทุกหน้าเป็นไฟล์ Excel (.xlsx) โดยไม่จำกัดจำนวนแถว"
             className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1.5"
           >
-            <FileSpreadsheet className="w-3.5 h-3.5" /> ส่งออก Excel ที่กรอง (.xlsx)
+            <FileSpreadsheet className="w-3.5 h-3.5" /> ส่งออก Excel ที่กรอง ({(totalFilteredCount ?? records.length).toLocaleString("th-TH")})
           </button>
           {isAdmin && (
             <>
@@ -309,14 +312,15 @@ export default function ExcelManagerView({
             onClick={copyVisibleAsTsv}
             className="px-3 py-1.5 rounded-lg bg-[#10285e] hover:bg-[#17367d] border border-[#274b9c] text-blue-100 flex items-center gap-1.5"
           >
-            <Copy className="w-3.5 h-3.5" /> คัดลอก (Ctrl+V)
+            <Copy className="w-3.5 h-3.5" /> คัดลอกหน้านี้ (Ctrl+V)
           </button>
           <button
             type="button"
             onClick={onExportCsv}
+            title="ส่งออกข้อมูลที่กรองอยู่ทั้งหมดทุกหน้าเป็นไฟล์ CSV 3 ชุด (.zip) โดยไม่จำกัดจำนวนแถว"
             className="px-3 py-1.5 rounded-lg bg-[#10285e] hover:bg-[#17367d] border border-[#274b9c] text-blue-100 flex items-center gap-1.5"
           >
-            <Download className="w-3.5 h-3.5" /> CSV (3 ชุด)
+            <Download className="w-3.5 h-3.5" /> CSV 3 ชุด ({(totalFilteredCount ?? records.length).toLocaleString("th-TH")})
           </button>
         </div>
 

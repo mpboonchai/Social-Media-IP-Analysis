@@ -146,6 +146,43 @@ export default function PageAdminsView({ onJumpToAccount }: Props) {
   }
 
   function exportCsv() {
+    if (subTab === "shared") {
+      const headers = [
+        "ชื่อแอดมิน",
+        "UID",
+        "จำนวนเพจที่ดูแลร่วม",
+        "จำนวนเพจ Scammer",
+        "รวม IP Events",
+        "รายละเอียดเพจทั้งหมดที่เกี่ยวข้อง",
+      ];
+      const rows = filteredShared.map((ad) => [
+        ad.display_name,
+        ad.uid,
+        ad.pages_count,
+        ad.scammer_pages_count,
+        ad.total_events,
+        ad.pages
+          .map(
+            (p) =>
+              `${p.account_name} [${p.platform}${p.tpo_code ? ` | Case ID: ${p.tpo_code}` : ""}${
+                p.inst_id ? ` | INST: ${p.inst_id}` : ""
+              } | ${p.event_count} IP]`
+          )
+          .join(" ; "),
+      ]);
+      const csv = "\ufeff" + [headers, ...rows].map((r) => r.map(csvEscape).join(",")).join("\r\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `Shared_Admins_Summary_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      return;
+    }
+
     const headers = [
       "แพลตฟอร์ม",
       "ประเภทบัญชี",
@@ -264,15 +301,14 @@ export default function PageAdminsView({ onJumpToAccount }: Props) {
             >
               <RefreshCw className={`w-3.5 h-3.5 text-[#ffd000] ${loading ? "animate-spin" : ""}`} /> รีเฟรช
             </button>
-            {subTab === "pages" && (
-              <button
-                type="button"
-                onClick={exportCsv}
-                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1.5"
-              >
-                <Download className="w-3.5 h-3.5" /> ส่งออก CSV ({fmt(filteredAccounts.length)})
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={exportCsv}
+              className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1.5"
+            >
+              <Download className="w-3.5 h-3.5" /> ส่งออก CSV (
+              {fmt(subTab === "pages" ? filteredAccounts.length : filteredShared.length)})
+            </button>
           </div>
         </div>
 

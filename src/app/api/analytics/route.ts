@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import type mysql from "mysql2/promise";
 import { getPool } from "@/db";
 import { getSessionUser } from "@/lib/auth";
-import { buildEventWhereClause } from "@/lib/events-query";
+import { buildFullEventWhereFromSearchParams } from "@/lib/events-query";
 import { normalizeIspName, splitCaseIds } from "@/lib/isp-normalize";
 
 interface AnalyticsCacheEntry {
@@ -26,32 +26,15 @@ export async function GET(req: NextRequest) {
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   const sp = req.nextUrl.searchParams;
-  const filters = {
-    search: (sp.get("search") || "").trim() || undefined,
-    platform: (sp.get("platform") || "").trim() || undefined,
-    event_type: (sp.get("event_type") || "").trim() || undefined,
-    country: (sp.get("country") || "").trim() || undefined,
-    network: (sp.get("network") || "").trim() || undefined,
-    request_status: (sp.get("request_status") || "").trim() || undefined,
-    date_from: (sp.get("date_from") || "").trim() || undefined,
-    date_to: (sp.get("date_to") || "").trim() || undefined,
-    reported_from: (sp.get("reported_from") || "").trim() || undefined,
-    reported_to: (sp.get("reported_to") || "").trim() || undefined,
-    scammer_only: sp.get("scammer_only") === "true",
-    case_window_only: sp.get("case_window_only") === "true",
-  };
-
-  const cacheKey = JSON.stringify(filters);
+  const cacheKey = sp.toString();
   const cacheMap = getAnalyticsCache();
   const hit = cacheMap.get(cacheKey);
   if (hit && Date.now() < hit.expiresAt) {
     return NextResponse.json(hit.data);
   }
 
-  const { whereSql, params } = buildEventWhereClause(filters);
-  const needsSa = Boolean(filters.search);
-  const needsTracking = Boolean(filters.search || (filters.request_status && filters.request_status !== "no_ip_data"));
-  const needsRdap = Boolean(filters.country || filters.network || filters.search);
+  const { whereSql, params, needsSa, needsRdap, needsTracking } =
+    buildFullEventWhereFromSearchParams(sp);
 
   const filterFrom = `
     FROM ip_events e

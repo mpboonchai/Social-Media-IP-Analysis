@@ -558,8 +558,13 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
   }
 
   function buildFilterQuery() {
+    const colParams: Record<string, string> = {};
+    (Object.keys(colFilters) as ColFilterKey[]).forEach((k) => {
+      if (colFilters[k].length) colParams[`col_${k}`] = colFilters[k].join("||");
+    });
+    const effectiveSearch = search.trim() || debouncedSearch;
     return new URLSearchParams({
-      ...(debouncedSearch ? { search: debouncedSearch } : {}),
+      ...(effectiveSearch ? { search: effectiveSearch } : {}),
       ...(platform ? { platform } : {}),
       ...(eventType ? { event_type: eventType } : {}),
       ...(country ? { country } : {}),
@@ -571,6 +576,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
       ...(reportedTo ? { reported_to: reportedTo } : {}),
       ...(scammerOnly ? { scammer_only: "true" } : {}),
       ...(caseWindowOnly ? { case_window_only: "true" } : {}),
+      ...colParams,
     });
   }
 
@@ -1728,6 +1734,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
         ) : activeView === "excel" ? (
           <ExcelManagerView
             records={data?.records || []}
+            totalFilteredCount={Number(data?.pagination.total || 0)}
             isAdmin={user.role === "master_admin"}
             sortBy={sortBy}
             sortDir={sortDir}
@@ -1767,16 +1774,18 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
                 <button
                   type="button"
                   onClick={handleExportExcel}
+                  title="ส่งออกข้อมูลที่กรองอยู่ทั้งหมดทุกหน้าเป็นไฟล์ Excel (.xlsx) โดยไม่จำกัดจำนวนแถว"
                   className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5"
                 >
-                  <FileSpreadsheet className="w-3.5 h-3.5" /> ส่งออก Excel (.xlsx)
+                  <FileSpreadsheet className="w-3.5 h-3.5" /> ส่งออก Excel ({fmt(data?.pagination.total)})
                 </button>
                 <button
                   type="button"
                   onClick={handleExportCsv}
+                  title="ส่งออกข้อมูลที่กรองอยู่ทั้งหมดทุกหน้าเป็นไฟล์ CSV 3 ชุด (.zip) โดยไม่จำกัดจำนวนแถว"
                   className="px-3 py-1.5 rounded-lg bg-[#ffd000] hover:bg-[#eab308] text-[#05112b] text-xs font-bold flex items-center gap-1.5"
                 >
-                  <Download className="w-3.5 h-3.5" /> ส่งออก CSV (3 ชุด)
+                  <Download className="w-3.5 h-3.5" /> ส่งออก CSV 3 ชุด ({fmt(data?.pagination.total)})
                 </button>
               </div>
             </div>

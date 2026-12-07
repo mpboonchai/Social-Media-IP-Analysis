@@ -93,10 +93,143 @@ export function buildEventWhereClause(filters: EventFilterParams): { whereSql: s
   };
 }
 
+export function parseListParam(sp: URLSearchParams, key: string): string[] {
+  const raw = (sp.get(key) || "").trim();
+  if (!raw) return [];
+  return raw
+    .split("||")
+    .map((v) => v.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Builds the complete SQL WHERE clause from URLSearchParams including BOTH
+ * top-bar filters AND all 15 Excel-style column popover filters (`col_*`).
+ */
+export function buildFullEventWhereFromSearchParams(sp: URLSearchParams): {
+  conds: string[];
+  whereSql: string;
+  params: unknown[];
+  needsSa: boolean;
+  needsRdap: boolean;
+  needsTracking: boolean;
+} {
+  const search = (sp.get("search") || "").trim() || undefined;
+  const country = (sp.get("country") || "").trim() || undefined;
+  const network = (sp.get("network") || "").trim() || undefined;
+  const requestStatus = (sp.get("request_status") || "").trim() || undefined;
+
+  const base = buildEventWhereClause({
+    search,
+    platform: (sp.get("platform") || "").trim() || undefined,
+    event_type: (sp.get("event_type") || "").trim() || undefined,
+    country,
+    network,
+    request_status: requestStatus,
+    date_from: (sp.get("date_from") || "").trim() || undefined,
+    date_to: (sp.get("date_to") || "").trim() || undefined,
+    reported_from: (sp.get("reported_from") || "").trim() || undefined,
+    reported_to: (sp.get("reported_to") || "").trim() || undefined,
+    scammer_only: sp.get("scammer_only") === "true",
+    case_window_only: sp.get("case_window_only") === "true",
+  });
+
+  let needsSa = Boolean(search && !ipToBuffer(search));
+  let needsRdap = Boolean(country || network || (search && !ipToBuffer(search)));
+  let needsTracking = Boolean(
+    (requestStatus && requestStatus !== "no_ip_data") || (search && !ipToBuffer(search))
+  );
+
+  const extraWhere: string[] = [];
+  const params: unknown[] = [...base.params];
+
+  const addColIn = (expr: string, values: string[]) => {
+    if (!values.length) return;
+    const normalized = values.map((v) => (v === "(ว่าง)" ? "" : v));
+    extraWhere.push(`COALESCE(${expr}, '') IN (${normalized.map(() => "?").join(",")})`);
+    params.push(...normalized);
+  };
+
+  const colLocalDate = parseListParam(sp, "col_local_date");
+  if (colLocalDate.length) {
+    const normalized = colLocalDate.map((v) => (v === "(ว่าง)" ? "" : v));
+    extraWhere.push(
+      `COALESCE(DATE_FORMAT(e.event_local, '%Y-%m-%d'), '') IN (${normalized.map(() => "?").join(",")})`
+    );
+    params.push(...normalized);
+  }
+  const colPlatform = parseListParam(sp, "col_platform");
+  if (colPlatform.length) {
+    extraWhere.push(`e.platform IN (${colPlatform.map(() => "?").join(",")})`);
+    params.push(...colPlatform);
+  }
+  addColIn("e.it_no", parseListParam(sp, "col_it_no"));
+  const colTargetId = parseListParam(sp, "col_target_id");
+  if (colTargetId.length) {
+    addColIn("sa.target_id", colTargetId);
+    needsSa = true;
+  }
+  addColIn("e.inst_id", parseListParam(sp, "col_inst_id"));
+  addColIn("e.tpo_code", parseListParam(sp, "col_tpo_code"));
+  addColIn("e.scammer_case", parseListParam(sp, "col_scammer_case"));
+  addColIn("e.reported_date", parseListParam(sp, "col_reported_date"));
+  addColIn("e.team", parseListParam(sp, "col_team"));
+  const colAccount = parseListParam(sp, "col_account");
+  if (colAccount.length) {
+    addColIn("sa.account_name", colAccount);
+    needsSa = true;
+  }
+  const colMetaType = parseListParam(sp, "col_meta_type");
+  if (colMetaType.length) {
+    addColIn("sa.meta_account_type", colMetaType);
+    needsSa = true;
+  }
+  const colIp = parseListParam(sp, "col_ip");
+  if (colIp.length) {
+    const ipBufs = colIp.map((ip) => ipToBuffer(ip)?.buf).filter((b): b is Buffer => Boolean(b));
+    if (ipBufs.length) {
+      extraWhere.push(`e.ip_bin IN (${ipBufs.map(() => "?").join(",")})`);
+      params.push(...ipBufs);
+    }
+  }
+  const colNetwork = parseListParam(sp, "col_network");
+  if (colNetwork.length) {
+    addColIn("r.network_name", colNetwork);
+    needsRdap = true;
+  }
+  const colCountry = parseListParam(sp, "col_country");
+  if (colCountry.length) {
+    addColIn("r.country", colCountry);
+    needsRdap = true;
+  }
+  const colLetter = parseListParam(sp, "col_letter");
+  if (colLetter.length) {
+    addColIn("t.letter_number", colLetter);
+    needsTracking = true;
+  }
+
+  const conds: string[] = [];
+  if (base.whereSql) conds.push(base.whereSql.replace(/^WHERE\s+/i, ""));
+  if (extraWhere.length) conds.push(...extraWhere);
+
+  return {
+    conds,
+    whereSql: conds.length ? `WHERE ${conds.join(" AND ")}` : "",
+    params,
+    needsSa,
+    needsRdap,
+    needsTracking,
+  };
+}
+
 export function csvCell(value: unknown): string {
   let text = String(value ?? "");
   if (/^[\t\r ]*[=+\-@]/.test(text)) text = `'${text}`;
   return `"${text.replace(/"/g, '""')}"`;
+}
+
+export function csvRow(row: unknown[]): string {
+  return row.map(csvCell).join(",") + "\r\n";
 }
 
 export function toCsv(headers: string[], rows: unknown[][]): string {

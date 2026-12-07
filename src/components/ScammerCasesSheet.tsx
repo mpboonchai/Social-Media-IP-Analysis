@@ -90,10 +90,33 @@ export default function ScammerCasesSheet({
           )}
           <button
             type="button"
-            onClick={() => window.open("/api/export/excel?sheet=scammers", "_blank")}
+            onClick={() => {
+              const qs = new URLSearchParams({
+                sheet: "scammers",
+                ...(search.trim() ? { search: search.trim() } : {}),
+                ...(platform ? { platform } : {}),
+                ...(team ? { team } : {}),
+              });
+              window.open(`/api/export/excel?${qs.toString()}`, "_blank");
+            }}
+            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1.5"
+          >
+            <Download className="w-3.5 h-3.5" /> ส่งออก Excel ({cases.length.toLocaleString("th-TH")})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const qs = new URLSearchParams({
+                sheet: "scammers",
+                ...(search.trim() ? { search: search.trim() } : {}),
+                ...(platform ? { platform } : {}),
+                ...(team ? { team } : {}),
+              });
+              window.open(`/api/export/csv?${qs.toString()}`, "_blank");
+            }}
             className="px-3 py-1.5 rounded-lg bg-[#ffd000] hover:bg-[#eab308] text-[#05112b] font-bold flex items-center gap-1.5"
           >
-            <Download className="w-3.5 h-3.5" /> ส่งออกชีทเคส Scammers (.xlsx)
+            <Download className="w-3.5 h-3.5" /> ส่งออก CSV ({cases.length.toLocaleString("th-TH")})
           </button>
         </div>
       </div>

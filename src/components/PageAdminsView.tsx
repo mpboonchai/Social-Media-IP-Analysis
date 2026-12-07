@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { AccountAdminSummary, SharedAdminSummary } from "@/app/api/admins/route";
 import { formatDateDMY } from "@/lib/date-format";
+import CaseIdLinks from "./CaseIdLinks";
 
 interface AdminKpis {
   total_accounts: number;
@@ -28,6 +29,7 @@ interface AdminKpis {
 
 interface Props {
   onJumpToAccount?: (accountName: string) => void;
+  onOpenCaseDossier?: (caseId: string) => void;
 }
 
 function fmt(n?: number | null): string {
@@ -39,7 +41,7 @@ function csvEscape(v: unknown): string {
   return `"${s.replace(/"/g, '""')}"`;
 }
 
-export default function PageAdminsView({ onJumpToAccount }: Props) {
+export default function PageAdminsView({ onJumpToAccount, onOpenCaseDossier }: Props) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [kpis, setKpis] = useState<AdminKpis | null>(null);
@@ -461,10 +463,10 @@ export default function PageAdminsView({ onJumpToAccount }: Props) {
                           )}
                         </td>
                         <td
-                          className="px-3 py-2.5 max-w-[200px] font-mono text-[11px] text-amber-200 truncate"
+                          className="px-3 py-2.5 max-w-[200px] font-mono text-[11px] text-amber-200"
                           title={acc.tpo_code || ""}
                         >
-                          {acc.tpo_code || <span className="text-slate-500">—</span>}
+                          <CaseIdLinks value={acc.tpo_code} onOpen={onOpenCaseDossier} />
                         </td>
                         <td className="px-3 py-2.5 whitespace-nowrap">
                           <div className="flex items-center gap-1.5 flex-wrap">
@@ -474,7 +476,11 @@ export default function PageAdminsView({ onJumpToAccount }: Props) {
                               </span>
                             )}
                             {acc.inst_id ? (
-                              <span className="font-mono text-slate-200">{acc.inst_id}</span>
+                              <CaseIdLinks
+                                value={acc.inst_id}
+                                onOpen={onOpenCaseDossier}
+                                className="text-slate-200 hover:text-[#ffd000]"
+                              />
                             ) : (
                               <span className="text-slate-500">—</span>
                             )}

@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { Download, Search, RefreshCw, Upload } from "lucide-react";
 import { formatDateDMY, formatDateTimeDMY } from "@/lib/date-format";
+import CaseIdLinks from "./CaseIdLinks";
 
 interface ScammerCaseItem {
   id: number;
@@ -24,9 +25,11 @@ interface ScammerCaseItem {
 export default function ScammerCasesSheet({
   isAdmin = false,
   onOpenImport,
+  onOpenCaseDossier,
 }: {
   isAdmin?: boolean;
   onOpenImport?: () => void;
+  onOpenCaseDossier?: (caseId: string) => void;
 }) {
   const [cases, setCases] = useState<ScammerCaseItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -181,7 +184,9 @@ export default function ScammerCasesSheet({
               {cases.map((c, idx) => (
                 <tr key={c.id} className={`${idx % 2 === 0 ? "bg-[#0a1d45]" : "bg-[#081738]"} hover:bg-[#122b63]/80`}>
                   <td className="px-2.5 py-1.5 border-r border-[#163066] font-mono text-slate-400">{idx + 1}</td>
-                  <td className="px-2.5 py-1.5 border-r border-[#163066] font-mono text-white">{c.inst_id || "—"}</td>
+                  <td className="px-2.5 py-1.5 border-r border-[#163066] font-mono text-white">
+                    <CaseIdLinks value={c.inst_id} onOpen={onOpenCaseDossier} className="text-white hover:text-[#ffd000]" />
+                  </td>
                   <td className="px-2.5 py-1.5 border-r border-[#163066] font-mono text-slate-300">{c.data_id || "—"}</td>
                   <td className="px-2.5 py-1.5 border-r border-[#163066] font-mono text-slate-300">{c.tracking_code || "—"}</td>
                   <td className="px-2.5 py-1.5 border-r border-[#163066] font-mono text-[#ffd000]">{formatDateDMY(c.heppen_date)}</td>
@@ -201,7 +206,9 @@ export default function ScammerCasesSheet({
                   </td>
                   <td className="px-2.5 py-1.5 border-r border-[#163066] text-blue-100">{c.tracking_status || "—"}</td>
                   <td className="px-2.5 py-1.5 border-r border-[#163066] font-mono text-slate-300">{formatDateTimeDMY(c.replied_at)}</td>
-                  <td className="px-2.5 py-1.5 border-r border-[#163066] font-mono text-emerald-300">{c.tpo_code || "—"}</td>
+                  <td className="px-2.5 py-1.5 border-r border-[#163066] font-mono text-emerald-300">
+                    <CaseIdLinks value={c.tpo_code} onOpen={onOpenCaseDossier} className="text-emerald-300 hover:text-[#ffd000]" />
+                  </td>
                   <td className="px-2.5 py-1.5 border-r border-[#163066] max-w-[220px] truncate text-slate-200" title={c.note || ""}>
                     {c.note || "—"}
                   </td>

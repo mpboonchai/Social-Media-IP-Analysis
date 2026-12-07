@@ -4,6 +4,7 @@ import React, { useRef, useState } from "react";
 import { Save, Copy, CheckSquare, ArrowUpDown, RotateCcw, Download, FileSpreadsheet, Upload, FileText } from "lucide-react";
 import ColumnFilterPopover from "./ColumnFilterPopover";
 import SubpoenaBatchModal from "./SubpoenaBatchModal";
+import CaseIdLinks from "./CaseIdLinks";
 import { formatDateDMY, formatDateTimeDMY, getCaseWindowHighlight, isTrueDtacOver20dResult } from "@/lib/date-format";
 import { resolveIpCategoryMeta } from "@/lib/ip-category";
 
@@ -99,6 +100,7 @@ interface ExcelManagerViewProps {
   onSaved: () => void;
   onExportCsv: () => void;
   onExportExcel: () => void;
+  onOpenCaseDossier?: (caseId: string) => void;
 }
 
 const uniq = (arr: Array<string | null | undefined>) =>
@@ -116,6 +118,7 @@ export default function ExcelManagerView({
   onSaved,
   onExportCsv,
   onExportExcel,
+  onOpenCaseDossier,
 }: ExcelManagerViewProps) {
   const [drafts, setDrafts] = useState<Record<string, RowDraft>>({});
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
@@ -651,8 +654,12 @@ export default function ExcelManagerView({
                     </td>
                     <td className="px-2.5 py-1.5 border-r border-[#163066] font-mono text-slate-200">{row.it_no || "—"}</td>
                     <td className="px-2.5 py-1.5 border-r border-[#163066] font-mono text-slate-300">{row.target_id || "—"}</td>
-                    <td className="px-2.5 py-1.5 border-r border-[#163066] font-mono text-slate-200">{row.inst_id || "—"}</td>
-                    <td className="px-2.5 py-1.5 border-r border-[#163066] font-mono text-slate-200">{row.tpo_code || "—"}</td>
+                    <td className="px-2.5 py-1.5 border-r border-[#163066] font-mono text-slate-200">
+                      <CaseIdLinks value={row.inst_id} onOpen={onOpenCaseDossier} className="text-slate-200 hover:text-[#ffd000]" />
+                    </td>
+                    <td className="px-2.5 py-1.5 border-r border-[#163066] font-mono text-amber-200">
+                      <CaseIdLinks value={row.tpo_code} onOpen={onOpenCaseDossier} />
+                    </td>
                     <td className="px-2.5 py-1.5 border-r border-[#163066]">
                       {row.scammer_case ? (
                         <span className="px-2 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-500/40">{row.scammer_case}</span>

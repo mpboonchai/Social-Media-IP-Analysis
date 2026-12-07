@@ -22,6 +22,7 @@ import {
   ShieldAlert,
   Clock,
   FileText,
+  FolderKanban,
 } from "lucide-react";
 import type { SessionUser } from "@/lib/auth";
 import ColumnFilterPopover from "./ColumnFilterPopover";
@@ -35,6 +36,8 @@ import ScammerCasesSheet from "./ScammerCasesSheet";
 import ZipUploadModal from "./ZipUploadModal";
 import SubpoenaBatchModal from "./SubpoenaBatchModal";
 import PageAdminsView from "./PageAdminsView";
+import CaseDossierView from "./CaseDossierView";
+import CaseIdLinks from "./CaseIdLinks";
 import { formatDateDMY, formatDateTimeDMY, getCaseWindowHighlight, isTrueDtacOver20dResult } from "@/lib/date-format";
 import { IP_CATEGORY_META, resolveIpCategoryMeta } from "@/lib/ip-category";
 
@@ -192,7 +195,10 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
   const [loadingMore, setLoadingMore] = useState(false);
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [activeView, setActiveView] = useState<"dashboard" | "analytics" | "excel" | "scammers" | "admins">("dashboard");
+  const [activeView, setActiveView] = useState<
+    "dashboard" | "analytics" | "excel" | "scammers" | "admins" | "dossier"
+  >("dashboard");
+  const [dossierModalCaseId, setDossierModalCaseId] = useState("");
   const [lastRefreshed, setLastRefreshed] = useState("");
 
   // Filters
@@ -1596,6 +1602,17 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
             >
               <Users className="w-4 h-4" /> แอดมินเพจ / บัญชี
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveView("dossier")}
+              className={`px-3 py-2 rounded-lg text-xs sm:text-sm font-bold flex items-center gap-1.5 transition ${
+                activeView === "dossier"
+                  ? "bg-[#ffd000] text-[#05112b] shadow"
+                  : "text-blue-200 hover:bg-[#10285e]"
+              }`}
+            >
+              <FolderKanban className="w-4 h-4" /> แฟ้มสรุปคดี (Dossier)
+            </button>
           </div>
 
           <div className="flex items-center gap-2 text-xs">
@@ -1798,9 +1815,20 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
           </>
         )}
 
-        {/* ==================== DATA SECTION: 4 VIEWS ==================== */}
+        {/* ==================== DATA SECTION: 6 VIEWS ==================== */}
         {activeView === "analytics" ? (
           <CountryIspStatsView filterQuery={buildFilterQuery().toString()} />
+        ) : activeView === "dossier" ? (
+          <CaseDossierView
+            mode="tab"
+            isAdmin={user.role === "master_admin"}
+            onJumpToAccount={(accName) => {
+              setSearch(accName);
+              setDebouncedSearch(accName);
+              setOffset(0);
+              setActiveView("dashboard");
+            }}
+          />
         ) : activeView === "scammers" ? (
           <ScammerCasesSheet
             isAdmin={user.role === "master_admin"}
@@ -1808,6 +1836,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
               setCasesMsg("");
               setCasesOpen(true);
             }}
+            onOpenCaseDossier={(cid) => setDossierModalCaseId(cid)}
           />
         ) : activeView === "admins" ? (
           <PageAdminsView
@@ -1817,6 +1846,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
               setOffset(0);
               setActiveView("dashboard");
             }}
+            onOpenCaseDossier={(cid) => setDossierModalCaseId(cid)}
           />
         ) : activeView === "excel" ? (
           <ExcelManagerView
@@ -1831,6 +1861,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
             onSaved={() => fetchEvents(true)}
             onExportCsv={handleExportCsv}
             onExportExcel={handleExportExcel}
+            onOpenCaseDossier={(cid) => setDossierModalCaseId(cid)}
           />
         ) : (
           <section className="rounded-xl bg-[#0a1d45] border border-[#1d3a78] overflow-hidden">
@@ -1960,10 +1991,27 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
 
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-blue-300">
                       <span className="font-mono">{formatDateTimeDMY(row.local_time)}</span>
-                      <span>
-                        {row.inst_id ? `INST: ${row.inst_id}` : ""}
-                        {row.tpo_code ? ` · ${row.tpo_code}` : ""}
-                        {row.letter_number ? ` · หนังสือ: ${row.letter_number}` : ""}
+                      <span className="inline-flex flex-wrap items-center gap-1">
+                        {row.inst_id && (
+                          <>
+                            <span>INST:</span>
+                            <CaseIdLinks
+                              value={row.inst_id}
+                              onOpen={(cid) => setDossierModalCaseId(cid)}
+                              className="text-slate-200 hover:text-[#ffd000]"
+                            />
+                          </>
+                        )}
+                        {row.tpo_code && (
+                          <>
+                            {row.inst_id && <span>·</span>}
+                            <CaseIdLinks
+                              value={row.tpo_code}
+                              onOpen={(cid) => setDossierModalCaseId(cid)}
+                            />
+                          </>
+                        )}
+                        {row.letter_number ? <span>· หนังสือ: {row.letter_number}</span> : null}
                       </span>
                     </div>
 
@@ -2193,8 +2241,19 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
                         </td>
                         <td className="px-3 py-2.5 font-mono text-slate-200">{row.it_no || "—"}</td>
                         <td className="px-3 py-2.5 font-mono text-slate-300">{row.target_id || "—"}</td>
-                        <td className="px-3 py-2.5 font-mono text-slate-200">{row.inst_id || "—"}</td>
-                        <td className="px-3 py-2.5 font-mono text-slate-200">{row.tpo_code || "—"}</td>
+                        <td className="px-3 py-2.5 font-mono text-slate-200">
+                          <CaseIdLinks
+                            value={row.inst_id}
+                            onOpen={(cid) => setDossierModalCaseId(cid)}
+                            className="text-slate-200 hover:text-[#ffd000]"
+                          />
+                        </td>
+                        <td className="px-3 py-2.5 font-mono text-amber-200">
+                          <CaseIdLinks
+                            value={row.tpo_code}
+                            onOpen={(cid) => setDossierModalCaseId(cid)}
+                          />
+                        </td>
                         <td className="px-3 py-2.5">
                           {row.scammer_case ? (
                             <span className="px-2 py-0.5 rounded bg-rose-950 text-rose-300 border border-rose-500/40">
@@ -2689,6 +2748,21 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
           fetchEvents(true);
         }}
       />
+
+      {dossierModalCaseId && (
+        <CaseDossierView
+          mode="modal"
+          initialCaseId={dossierModalCaseId}
+          isAdmin={user.role === "master_admin"}
+          onClose={() => setDossierModalCaseId("")}
+          onJumpToAccount={(accName) => {
+            setSearch(accName);
+            setDebouncedSearch(accName);
+            setOffset(0);
+            setActiveView("dashboard");
+          }}
+        />
+      )}
     </div>
   );
 }

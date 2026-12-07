@@ -47,6 +47,20 @@ export async function GET(req: NextRequest) {
     case "scammer_case":
       return NextResponse.json({ values: ["Scammer", "(ว่าง)"], source: "database" });
 
+    case "ip_category": {
+      const allCats = [
+        "มือถือไทย (Mobile)",
+        "เน็ตบ้าน/องค์กรไทย (Home/Broadband)",
+        "IDC / Cloud / VPN",
+        "เน็ต/มือถือต่างประเทศ (Foreign ISP)",
+        "ไม่ระบุ",
+      ];
+      const filtered = q
+        ? allCats.filter((c) => c.toLowerCase().includes(q.toLowerCase()))
+        : allCats;
+      return NextResponse.json({ values: filtered, source: "database" });
+    }
+
     case "account":
       sql = q
         ? `SELECT DISTINCT account_name AS val FROM social_accounts WHERE account_name LIKE ? ORDER BY account_name ASC LIMIT ?`

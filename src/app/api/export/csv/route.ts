@@ -5,6 +5,7 @@ import type mysql from "mysql2/promise";
 import { getPool } from "@/db";
 import { getSessionUser } from "@/lib/auth";
 import { buildFullEventWhereFromSearchParams, csvRow, toCsv } from "@/lib/events-query";
+import { resolveIpCategoryMeta } from "@/lib/ip-category";
 
 export const maxDuration = 60;
 
@@ -248,6 +249,7 @@ export async function GET(req: NextRequest) {
         "Source PDF",
         "Source No.",
         "Record Key",
+        "กลุ่มประเภท IP",
         "Country",
         "Network Name",
         "Owner Name",
@@ -308,7 +310,8 @@ export async function GET(req: NextRequest) {
              INET6_NTOA(e.ip_bin) AS ip, e.ip_version, e.ip_type, e.port, e.tiktok_country,
              e.source_zip, e.source_pdf, e.source_no, LOWER(HEX(e.record_key)) AS record_key,
              COALESCE(r.country, '') AS country, COALESCE(r.network_name, '') AS network,
-             COALESCE(r.owner_name, '') AS owner, COALESCE(r.from_ip, '') AS from_ip,
+             COALESCE(r.owner_name, '') AS owner, COALESCE(r.network_category, '') AS network_category,
+             COALESCE(r.from_ip, '') AS from_ip,
              COALESCE(r.to_ip, '') AS to_ip, e.no_ip_data,
              COALESCE(t.unavailable, 0) AS unavailable, COALESCE(t.requested, 0) AS requested,
              COALESCE(t.replied, 0) AS replied, COALESCE(t.received, 0) AS received,
@@ -350,6 +353,14 @@ export async function GET(req: NextRequest) {
             collectTokens(matchedInstIds, r.inst_id);
             collectTokens(matchedTpoCodes, r.tpo_code);
           }
+          const catMeta = resolveIpCategoryMeta({
+            network_category: r.network_category,
+            no_ip_data: r.no_ip_data,
+            country: r.country,
+            network: r.network,
+            owner: r.owner,
+            ip_type: r.ip_type,
+          });
           evChunk += csvRow([
             r.platform,
             r.it_no,
@@ -376,6 +387,7 @@ export async function GET(req: NextRequest) {
             r.source_pdf,
             r.source_no,
             r.record_key,
+            catMeta.exportLabel,
             r.country,
             r.network,
             r.owner,

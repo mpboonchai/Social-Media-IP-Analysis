@@ -5,6 +5,7 @@ import { Save, Copy, CheckSquare, ArrowUpDown, RotateCcw, Download, FileSpreadsh
 import ColumnFilterPopover from "./ColumnFilterPopover";
 import SubpoenaBatchModal from "./SubpoenaBatchModal";
 import { formatDateDMY, formatDateTimeDMY, getCaseWindowHighlight, isTrueDtacOver20dResult } from "@/lib/date-format";
+import { resolveIpCategoryMeta } from "@/lib/ip-category";
 
 export interface ExcelEventRow {
   record_key: string;
@@ -35,6 +36,7 @@ export interface ExcelEventRow {
   country: string;
   network: string;
   owner: string;
+  network_category?: string;
   from_ip?: string;
   to_ip?: string;
   no_ip_data: number;
@@ -66,6 +68,7 @@ export type ColFilterKey =
   | "account"
   | "meta_type"
   | "ip"
+  | "ip_category"
   | "network"
   | "country"
   | "letter";
@@ -230,16 +233,24 @@ export default function ExcelManagerView({
     const headers = [
       "record_key", "เวลา UTC+7", "เวลา UTC", "แพลตฟอร์ม", "IT No.", "Target ID", "INST ID", "TPO code",
       "เคส Scammer", "วันที่รับแจ้ง", "ทีม", "บัญชี", "ประเภท Meta", "Page Admin", "IP", "Port", "IP Type",
-      "เครือข่าย", "Owner", "ประเทศ", "From IP", "To IP", "Source ZIP", "Source PDF",
+      "กลุ่มประเภท IP", "เครือข่าย", "Owner", "ประเทศ", "From IP", "To IP", "Source ZIP", "Source PDF",
       "ขอไม่ได้", "ขอแล้ว", "ตอบกลับ", "ได้รับ", "ไม่ต้องขอ", "เลขหนังสือ", "ผลลัพธ์", "ชื่อผู้จดทะเบียน", "เบอร์โทร"
     ];
     const lines = [headers.join("\t")];
     for (const r of records) {
       const d = getRowDraft(r);
+      const catMeta = resolveIpCategoryMeta({
+        network_category: r.network_category,
+        no_ip_data: r.no_ip_data,
+        country: r.country,
+        network: r.network,
+        owner: r.owner,
+        ip_type: r.ip_type,
+      });
       lines.push([
         r.record_key, r.local_time || "", r.utc_at || "", r.platform, r.it_no || "", r.target_id || "", r.inst_id || "", r.tpo_code || "",
         r.scammer_case || "", r.reported_date || "", r.team || "", r.account, r.meta_account_type || "", r.page_admin || "",
-        r.ip || "", r.port ?? "", r.ip_type || "", r.network || "", r.owner || "", r.country || "", r.from_ip || "", r.to_ip || "",
+        r.ip || "", r.port ?? "", r.ip_type || "", catMeta.exportLabel, r.network || "", r.owner || "", r.country || "", r.from_ip || "", r.to_ip || "",
         r.source_zip || "", r.source_pdf || "",
         d.unavailable ? "1" : "0", d.requested ? "1" : "0", d.replied ? "1" : "0", d.received ? "1" : "0", d.no_ip_request_needed ? "1" : "0",
         d.letter_number, d.result, d.entity_name, d.entity_phone
@@ -266,6 +277,13 @@ export default function ExcelManagerView({
     account: uniq(records.map((r) => r.account)),
     meta_type: uniq(records.map((r) => r.meta_account_type)),
     ip: uniq(records.map((r) => r.ip)),
+    ip_category: [
+      "มือถือไทย (Mobile)",
+      "เน็ตบ้าน/องค์กรไทย (Home/Broadband)",
+      "IDC / Cloud / VPN",
+      "เน็ต/มือถือต่างประเทศ (Foreign ISP)",
+      "ไม่ระบุ",
+    ],
     network: uniq(records.map((r) => r.network)),
     country: uniq(records.map((r) => r.country)),
     letter: uniq(records.map((r) => r.letter_number)),
@@ -521,6 +539,18 @@ export default function ExcelManagerView({
                 <th className="px-2.5 py-2.5 border-r border-[#1a346e]">IP Type</th>
                 <th className="px-2.5 py-2.5 border-r border-[#1a346e]">
                   <div className="inline-flex items-center gap-1">
+                    <span className="text-[#ffd000]">กลุ่มประเภท IP</span>
+                    <ColumnFilterPopover
+                      columnKey="ip_category"
+                      title="กลุ่มประเภท IP"
+                      options={opts.ip_category}
+                      selected={colFilters.ip_category}
+                      onApply={(v) => onColFilterChange("ip_category", v)}
+                    />
+                  </div>
+                </th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e]">
+                  <div className="inline-flex items-center gap-1">
                     <span>เครือข่าย (ISP)</span>
                     <ColumnFilterPopover columnKey="network" title="เครือข่าย" options={opts.network} selected={colFilters.network} onApply={(v) => onColFilterChange("network", v)} />
                   </div>
@@ -635,6 +665,28 @@ export default function ExcelManagerView({
                     <td className="px-2.5 py-1.5 border-r border-[#163066] max-w-[160px] truncate text-blue-200" title={row.page_admin || ""}>{row.page_admin || "—"}</td>
                     <td className="px-2.5 py-1.5 border-r border-[#163066] max-w-[160px] truncate text-slate-300" title={row.meta_actor_display || ""}>{row.meta_actor_display || "—"}</td>
                     <td className="px-2.5 py-1.5 border-r border-[#163066] text-slate-300">{row.ip_type || "—"}</td>
+                    <td className="px-2.5 py-1.5 border-r border-[#163066]">
+                      {(() => {
+                        const catMeta = resolveIpCategoryMeta({
+                          network_category: row.network_category,
+                          no_ip_data: row.no_ip_data,
+                          country: row.country,
+                          network: row.network,
+                          owner: row.owner,
+                          ip_type: row.ip_type,
+                        });
+                        return catMeta.code === "UNKNOWN" ? (
+                          <span className="text-slate-500">—</span>
+                        ) : (
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-semibold inline-block ${catMeta.badgeCls}`}
+                            title={catMeta.tooltip}
+                          >
+                            {catMeta.shortLabel}
+                          </span>
+                        );
+                      })()}
+                    </td>
                     <td className="px-2.5 py-1.5 border-r border-[#163066] max-w-[180px] truncate text-slate-100" title={row.network}>{row.network || "—"}</td>
                     <td className="px-2.5 py-1.5 border-r border-[#163066] max-w-[180px] truncate text-slate-300" title={row.owner}>{row.owner || "—"}</td>
                     <td className="px-2.5 py-1.5 border-r border-[#163066] text-blue-200">{row.country || "—"}</td>

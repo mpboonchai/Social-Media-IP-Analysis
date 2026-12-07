@@ -6,6 +6,7 @@ import { getPool } from "@/db";
 import { getSessionUser } from "@/lib/auth";
 import { buildFullEventWhereFromSearchParams } from "@/lib/events-query";
 import { getCaseWindowHighlight, isTrueDtacOver20dResult } from "@/lib/date-format";
+import { resolveIpCategoryMeta } from "@/lib/ip-category";
 
 export const maxDuration = 60;
 
@@ -54,6 +55,7 @@ const IP_EVENT_COLUMNS: Partial<ExcelJS.Column>[] = [
   { header: "ไฟล์ PDF", key: "source_pdf", width: 24 },
   { header: "ลำดับในไฟล์", key: "source_no", width: 12 },
   { header: "Record Key", key: "record_key", width: 34 },
+  { header: "กลุ่มประเภท IP", key: "ip_category_label", width: 24 },
   { header: "ประเทศจาก RDAP", key: "country", width: 15 },
   { header: "เครือข่าย (RDAP)", key: "network", width: 24 },
   { header: "ผู้ให้บริการ / หน่วยงาน", key: "owner", width: 26 },
@@ -158,7 +160,7 @@ export async function GET(req: NextRequest) {
             views: [{ state: "frozen", ySplit: 1 }],
           });
           sheet.columns = IP_EVENT_COLUMNS;
-          sheet.autoFilter = { from: "A1", to: "BE1" };
+          sheet.autoFilter = { from: "A1", to: "BF1" };
           const hdrRow = sheet.getRow(1);
           hdrRow.eachCell((cell) => {
             cell.fill = headerFill;
@@ -217,6 +219,7 @@ export async function GET(req: NextRequest) {
                COALESCE(r.country, '') AS country,
                COALESCE(r.network_name, '') AS network,
                COALESCE(r.owner_name, '') AS owner,
+               COALESCE(r.network_category, '') AS network_category,
                COALESCE(r.from_ip, '') AS from_ip,
                COALESCE(r.to_ip, '') AS to_ip,
                e.no_ip_data,
@@ -278,8 +281,18 @@ export async function GET(req: NextRequest) {
               collectTokens(matchedTpoCodes, r.tpo_code);
             }
 
+            const catMeta = resolveIpCategoryMeta({
+              network_category: r.network_category,
+              no_ip_data: r.no_ip_data,
+              country: r.country,
+              network: r.network,
+              owner: r.owner,
+              ip_type: r.ip_type,
+            });
+
             const excelRow = ws.addRow({
               ...r,
+              ip_category_label: catMeta.exportLabel,
               status_label: computeStatusLabel(r),
             });
             const isBlue20d = isTrueDtacOver20dResult(r.result ? String(r.result) : null);

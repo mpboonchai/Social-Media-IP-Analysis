@@ -4,6 +4,7 @@ import { getPool } from "@/db";
 import { getSessionUser } from "@/lib/auth";
 import { ipToBuffer } from "@/lib/ip-utils";
 import { getCachedEventStats, setCachedEventStats } from "@/lib/events-cache";
+import { buildIpCategorySqlCondition } from "@/lib/events-query";
 
 const SORT_COLUMNS: Record<string, string> = {
   id: "e.id",
@@ -45,6 +46,7 @@ export async function GET(req: NextRequest) {
   const eventType = (sp.get("event_type") || "").trim();
   const country = (sp.get("country") || "").trim();
   const network = (sp.get("network") || "").trim();
+  const ipCategory = (sp.get("ip_category") || "").trim();
   const requestStatus = (sp.get("request_status") || "").trim();
   const dateFrom = (sp.get("date_from") || "").trim();
   const dateTo = (sp.get("date_to") || "").trim();
@@ -66,6 +68,7 @@ export async function GET(req: NextRequest) {
   const colAccount = parseCsvParam(sp.get("col_account"));
   const colMetaType = parseCsvParam(sp.get("col_meta_type"));
   const colIp = parseCsvParam(sp.get("col_ip"));
+  const colIpCategory = parseCsvParam(sp.get("col_ip_category"));
   const colNetwork = parseCsvParam(sp.get("col_network"));
   const colCountry = parseCsvParam(sp.get("col_country"));
   const colLetter = parseCsvParam(sp.get("col_letter"));
@@ -101,6 +104,12 @@ export async function GET(req: NextRequest) {
     where.push(`r.network_name = ?`);
     params.push(network);
     needsRdapJoin = true;
+  }
+  if (ipCategory || colIpCategory.length) {
+    const catCond = buildIpCategorySqlCondition(ipCategory, colIpCategory);
+    where.push(...catCond.sqls);
+    params.push(...catCond.params);
+    if (catCond.needsRdap) needsRdapJoin = true;
   }
   if (dateFrom) {
     where.push(`e.event_local >= ?`);
@@ -272,6 +281,7 @@ export async function GET(req: NextRequest) {
       COALESCE(r.country, '') AS country,
       COALESCE(r.network_name, '') AS network,
       COALESCE(r.owner_name, '') AS owner,
+      COALESCE(r.network_category, '') AS network_category,
       COALESCE(r.from_ip, '') AS from_ip,
       COALESCE(r.to_ip, '') AS to_ip,
       COALESCE(t.unavailable, 0) AS unavailable,
@@ -336,6 +346,7 @@ export async function GET(req: NextRequest) {
     eventType,
     country,
     network,
+    ipCategory,
     requestStatus,
     dateFrom,
     dateTo,
@@ -355,6 +366,7 @@ export async function GET(req: NextRequest) {
     colAccount,
     colMetaType,
     colIp,
+    colIpCategory,
     colNetwork,
     colCountry,
     colLetter,
@@ -370,6 +382,7 @@ export async function GET(req: NextRequest) {
       tracking_summary: cached.tracking_summary,
       top_networks: cached.top_networks,
       top_countries: cached.top_countries,
+      category_breakdown: cached.category_breakdown,
       filter_options: cached.filter_options,
       records,
       pagination: {
@@ -447,6 +460,7 @@ export async function GET(req: NextRequest) {
     `SELECT
        COALESCE(NULLIF(r.network_name, ''), 'ไม่ระบุ') AS network_name,
        COALESCE(NULLIF(r.country, ''), 'ไม่ระบุ') AS country,
+       COALESCE(r.network_category, '') AS network_category,
        agg.cnt
      FROM (
        SELECT e.rdap_network_id, COUNT(*) AS cnt
@@ -465,12 +479,25 @@ export async function GET(req: NextRequest) {
 
   const netMap = new Map<string, number>();
   const countryMap = new Map<string, number>();
+  const categoryBreakdown = {
+    MOBILE_TH: 0,
+    HOME_TH: 0,
+    IDC_CLOUD_VPN: 0,
+    FOREIGN_ISP: 0,
+    UNKNOWN: 0,
+  };
   for (const row of rdapRows) {
     const cnt = Number(row.cnt || 0);
     const netLabel = String(row.network_name || "ไม่ระบุ");
     const cLabel = String(row.country || "ไม่ระบุ");
+    const cat = String(row.network_category || "").toUpperCase();
     netMap.set(netLabel, (netMap.get(netLabel) || 0) + cnt);
     countryMap.set(cLabel, (countryMap.get(cLabel) || 0) + cnt);
+    if (cat === "MOBILE_TH") categoryBreakdown.MOBILE_TH += cnt;
+    else if (cat === "HOME_TH") categoryBreakdown.HOME_TH += cnt;
+    else if (cat === "IDC_CLOUD_VPN") categoryBreakdown.IDC_CLOUD_VPN += cnt;
+    else if (cat === "FOREIGN_ISP") categoryBreakdown.FOREIGN_ISP += cnt;
+    else categoryBreakdown.UNKNOWN += cnt;
   }
 
   const sortedNets = Array.from(netMap.entries()).sort((a, b) => b[1] - a[1]);
@@ -520,6 +547,7 @@ export async function GET(req: NextRequest) {
     tracking_summary: trackingSummary,
     top_networks: topNetworks,
     top_countries: topCountries,
+    category_breakdown: categoryBreakdown,
     filter_options: filterOptions,
   });
 
@@ -530,6 +558,7 @@ export async function GET(req: NextRequest) {
     tracking_summary: trackingSummary,
     top_networks: topNetworks,
     top_countries: topCountries,
+    category_breakdown: categoryBreakdown,
     filter_options: filterOptions,
     records,
     pagination: {

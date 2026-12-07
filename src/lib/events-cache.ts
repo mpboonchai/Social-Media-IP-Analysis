@@ -13,6 +13,13 @@ export interface CachedEventStats {
   };
   top_networks: Array<{ label: string; value: number }>;
   top_countries: Array<{ label: string; value: number }>;
+  category_breakdown: {
+    MOBILE_TH: number;
+    HOME_TH: number;
+    IDC_CLOUD_VPN: number;
+    FOREIGN_ISP: number;
+    UNKNOWN: number;
+  };
   filter_options: {
     countries: string[];
     networks: string[];

@@ -36,6 +36,7 @@ import ZipUploadModal from "./ZipUploadModal";
 import SubpoenaBatchModal from "./SubpoenaBatchModal";
 import PageAdminsView from "./PageAdminsView";
 import { formatDateDMY, formatDateTimeDMY, getCaseWindowHighlight, isTrueDtacOver20dResult } from "@/lib/date-format";
+import { IP_CATEGORY_META, resolveIpCategoryMeta } from "@/lib/ip-category";
 
 type IpEventRow = ExcelEventRow;
 
@@ -52,6 +53,7 @@ const EMPTY_COL_FILTERS: AllColFilters = {
   account: [],
   meta_type: [],
   ip: [],
+  ip_category: [],
   network: [],
   country: [],
   letter: [],
@@ -84,6 +86,13 @@ interface DashboardResponse {
   };
   top_networks: Array<{ label: string; value: number }>;
   top_countries: Array<{ label: string; value: number }>;
+  category_breakdown?: {
+    MOBILE_TH: number;
+    HOME_TH: number;
+    IDC_CLOUD_VPN: number;
+    FOREIGN_ISP: number;
+    UNKNOWN: number;
+  };
   filter_options?: {
     countries: string[];
     networks: string[];
@@ -193,6 +202,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
   const [eventType, setEventType] = useState("");
   const [country, setCountry] = useState("");
   const [network, setNetwork] = useState("");
+  const [ipCategory, setIpCategory] = useState("");
   const [requestStatus, setRequestStatus] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
@@ -277,6 +287,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
           eventType,
           country,
           network,
+          ipCategory,
           requestStatus,
           dateFrom,
           dateTo,
@@ -304,6 +315,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
           ...(eventType ? { event_type: eventType } : {}),
           ...(country ? { country } : {}),
           ...(network ? { network } : {}),
+          ...(ipCategory ? { ip_category: ipCategory } : {}),
           ...(requestStatus ? { request_status: requestStatus } : {}),
           ...(dateFrom ? { date_from: dateFrom } : {}),
           ...(dateTo ? { date_to: dateTo } : {}),
@@ -355,6 +367,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
       eventType,
       country,
       network,
+      ipCategory,
       requestStatus,
       dateFrom,
       dateTo,
@@ -393,6 +406,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
         ...(eventType ? { event_type: eventType } : {}),
         ...(country ? { country } : {}),
         ...(network ? { network } : {}),
+        ...(ipCategory ? { ip_category: ipCategory } : {}),
         ...(requestStatus ? { request_status: requestStatus } : {}),
         ...(dateFrom ? { date_from: dateFrom } : {}),
         ...(dateTo ? { date_to: dateTo } : {}),
@@ -432,6 +446,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
     eventType,
     country,
     network,
+    ipCategory,
     requestStatus,
     dateFrom,
     dateTo,
@@ -569,6 +584,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
       ...(eventType ? { event_type: eventType } : {}),
       ...(country ? { country } : {}),
       ...(network ? { network } : {}),
+      ...(ipCategory ? { ip_category: ipCategory } : {}),
       ...(requestStatus ? { request_status: requestStatus } : {}),
       ...(dateFrom ? { date_from: dateFrom } : {}),
       ...(dateTo ? { date_to: dateTo } : {}),
@@ -1028,6 +1044,13 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
     account: uniq((data?.records || []).map((r) => r.account)),
     meta_type: uniq((data?.records || []).map((r) => r.meta_account_type)),
     ip: uniq((data?.records || []).map((r) => r.ip)),
+    ip_category: [
+      "มือถือไทย (Mobile)",
+      "เน็ตบ้าน/องค์กรไทย (Home/Broadband)",
+      "IDC / Cloud / VPN",
+      "เน็ต/มือถือต่างประเทศ (Foreign ISP)",
+      "ไม่ระบุ",
+    ],
     network: uniq((data?.records || []).map((r) => r.network)),
     country: uniq((data?.records || []).map((r) => r.country)),
     letter: uniq((data?.records || []).map((r) => r.letter_number)),
@@ -1293,7 +1316,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
 
         {/* Filter Bar (matching screenshot) */}
         <section className="rounded-xl bg-[#0a1d45] border border-[#1d3a78] p-3.5 sm:p-4 space-y-3 text-xs sm:text-sm">
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-9 gap-2.5">
             <div className="sm:col-span-2 relative">
               <Search className="w-4 h-4 text-blue-300 absolute left-3 top-2.5" />
               <input
@@ -1315,6 +1338,20 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
               <option value="Facebook">Facebook</option>
               <option value="Instagram">Instagram</option>
               <option value="META">META รวม</option>
+            </select>
+
+            <select
+              value={ipCategory}
+              onChange={(e) => { setOffset(0); setIpCategory(e.target.value); }}
+              className="rounded-lg bg-[#05112b] border border-[#ffd000]/50 px-2.5 py-2 text-[#ffd000] font-semibold focus:border-[#ffd000]"
+              title="จำแนกกลุ่มประเภท IP อัตโนมัติ (มือถือไทย / เน็ตบ้านไทย / IDC-Cloud-VPN / ต่างประเทศ)"
+            >
+              <option value="">ทุกกลุ่มประเภท IP</option>
+              <option value="THAI_SUBSCRIBER">🎯 มือถือ + เน็ตบ้านไทย (ซ่อน Cloud/VPN)</option>
+              <option value="MOBILE_TH">📱 มือถือไทย (AIS / TRUE / DTAC / NT)</option>
+              <option value="HOME_TH">🏠 เน็ตบ้าน/องค์กรไทย (3BB / TrueNet / Fibre)</option>
+              <option value="IDC_CLOUD_VPN">☁️ IDC / Cloud / VPN (ขอ Log 90 วัน)</option>
+              <option value="FOREIGN_ISP">🌐 เน็ต/มือถือต่างประเทศ (ชายแดน ฯลฯ)</option>
             </select>
 
             <select
@@ -1367,7 +1404,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
               <option value="no_ip_data">ไม่มีข้อมูล IP</option>
             </select>
 
-            <div className="sm:col-span-2 md:col-span-4 xl:col-span-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1 border-t border-[#1d3a78]/60">
+            <div className="sm:col-span-2 md:col-span-3 xl:col-span-9 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1 border-t border-[#1d3a78]/60">
               <label className="flex flex-col gap-1 text-[11px] text-blue-200">
                 <span className="font-semibold text-[#ffd000]">วันที่รับแจ้ง (ตั้งแต่)</span>
                 <input
@@ -1426,6 +1463,21 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
               />
               <span>เฉพาะช่วงวันก่อเหตุ 7 วัน (±3 วัน)</span>
             </label>
+            <label
+              className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-950/60 border border-emerald-400/50 text-emerald-200 cursor-pointer text-xs font-medium"
+              title="ซ่อน IP กลุ่ม Cloud / CDN / VPS / VPN และต่างประเทศ ให้เหลือเฉพาะเน็ตบ้านและมือถือในไทยที่ระบุผู้จดทะเบียนได้ทันที"
+            >
+              <input
+                type="checkbox"
+                checked={ipCategory === "THAI_SUBSCRIBER"}
+                onChange={(e) => {
+                  setOffset(0);
+                  setIpCategory(e.target.checked ? "THAI_SUBSCRIBER" : "");
+                }}
+                className="accent-emerald-400"
+              />
+              <span>🛡️ ซ่อน Cloud/VPN/ตปท. (เฉพาะมือถือ+เน็ตบ้านไทย)</span>
+            </label>
             <button
               onClick={() => {
                 setOffset(0);
@@ -1435,6 +1487,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
                 setEventType("");
                 setCountry("");
                 setNetwork("");
+                setIpCategory("");
                 setRequestStatus("");
                 setDateFrom("");
                 setDateTo("");
@@ -1449,6 +1502,40 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
               ล้างตัวกรองทั้งหมด
             </button>
           </div>
+
+          {/* Interactive IP Category Breakdown Strip */}
+          {data?.category_breakdown && (
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#1d3a78]/60 text-[11px]">
+              <span className="text-blue-300 font-semibold mr-1">จำแนกประเภท IP อัตโนมัติ:</span>
+              {(
+                [
+                  { code: "MOBILE_TH", count: data.category_breakdown.MOBILE_TH, meta: IP_CATEGORY_META.MOBILE_TH },
+                  { code: "HOME_TH", count: data.category_breakdown.HOME_TH, meta: IP_CATEGORY_META.HOME_TH },
+                  { code: "IDC_CLOUD_VPN", count: data.category_breakdown.IDC_CLOUD_VPN, meta: IP_CATEGORY_META.IDC_CLOUD_VPN },
+                  { code: "FOREIGN_ISP", count: data.category_breakdown.FOREIGN_ISP, meta: IP_CATEGORY_META.FOREIGN_ISP },
+                ] as const
+              ).map((item) => {
+                const active = ipCategory === item.code;
+                return (
+                  <button
+                    key={item.code}
+                    type="button"
+                    onClick={() => {
+                      setOffset(0);
+                      setIpCategory((prev) => (prev === item.code ? "" : item.code));
+                    }}
+                    title={`${item.meta.tooltip} (คลิกเพื่อกรองเฉพาะกลุ่มนี้)`}
+                    className={`px-2.5 py-1 rounded-full font-semibold inline-flex items-center gap-1.5 transition ${
+                      item.meta.badgeCls
+                    } ${active ? "ring-2 ring-[#ffd000] scale-[1.02]" : "opacity-90 hover:opacity-100"}`}
+                  >
+                    <span>{item.meta.shortLabel}</span>
+                    <span className="font-mono font-bold text-white/95">{fmt(item.count)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </section>
 
         {/* ==================== MODE SWITCHER TABS ==================== */}
@@ -1841,12 +1928,34 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
                       <div className="text-[11px] text-blue-300 shrink-0">{row.event_type}</div>
                     </div>
 
-                    <div className="bg-[#05112b] rounded-lg p-2.5 border border-[#1d3a78]/80 space-y-1">
+                    <div className="bg-[#05112b] rounded-lg p-2.5 border border-[#1d3a78]/80 space-y-1.5">
                       <div className="flex items-center justify-between gap-2 font-mono">
                         <span className="text-[#ffd000] font-semibold break-all">{row.ip || "—"}</span>
                         {row.port ? <span className="text-[11px] text-blue-300 shrink-0">Port {row.port}</span> : null}
                       </div>
-                      <div className="text-blue-100 truncate">{row.network || "ไม่ระบุเครือข่าย"} · {row.country || "—"}</div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {(() => {
+                          const catMeta = resolveIpCategoryMeta({
+                            network_category: row.network_category,
+                            no_ip_data: row.no_ip_data,
+                            country: row.country,
+                            network: row.network,
+                            owner: row.owner,
+                            ip_type: row.ip_type,
+                          });
+                          return catMeta.code !== "UNKNOWN" ? (
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${catMeta.badgeCls}`}
+                              title={catMeta.tooltip}
+                            >
+                              {catMeta.shortLabel}
+                            </span>
+                          ) : null;
+                        })()}
+                        <span className="text-blue-100 truncate">
+                          {row.network || "ไม่ระบุเครือข่าย"} · {row.country || "—"}
+                        </span>
+                      </div>
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-blue-300">
@@ -1987,6 +2096,18 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
                     </th>
                     <th className="px-3 py-3">
                       <div className="inline-flex items-center gap-1">
+                        <span className="text-[#ffd000]">กลุ่มประเภท IP</span>
+                        <ColumnFilterPopover
+                          columnKey="ip_category"
+                          title="กลุ่มประเภท IP"
+                          options={tableOpts.ip_category}
+                          selected={colFilters.ip_category}
+                          onApply={(v) => handleColFilterChange("ip_category", v)}
+                        />
+                      </div>
+                    </th>
+                    <th className="px-3 py-3">
+                      <div className="inline-flex items-center gap-1">
                         <span>เครือข่าย / ประเทศ</span>
                         <ColumnFilterPopover columnKey="network" title="เครือข่าย" options={tableOpts.network} selected={colFilters.network} onApply={(v) => handleColFilterChange("network", v)} />
                         <ColumnFilterPopover columnKey="country" title="ประเทศ" options={tableOpts.country} selected={colFilters.country} onApply={(v) => handleColFilterChange("country", v)} />
@@ -2093,6 +2214,28 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
                               {row.meta_account_type}
                             </span>
                           ) : "—"}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          {(() => {
+                            const catMeta = resolveIpCategoryMeta({
+                              network_category: row.network_category,
+                              no_ip_data: row.no_ip_data,
+                              country: row.country,
+                              network: row.network,
+                              owner: row.owner,
+                              ip_type: row.ip_type,
+                            });
+                            return catMeta.code === "UNKNOWN" ? (
+                              <span className="text-slate-500">—</span>
+                            ) : (
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[11px] font-semibold inline-block ${catMeta.badgeCls}`}
+                                title={catMeta.tooltip}
+                              >
+                                {catMeta.shortLabel}
+                              </span>
+                            );
+                          })()}
                         </td>
                         <td className="px-3 py-2.5 max-w-[210px] truncate" title={row.network}>
                           <div className="text-slate-100 truncate">{row.network || "—"}</div>

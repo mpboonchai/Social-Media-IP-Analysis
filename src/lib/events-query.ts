@@ -6,6 +6,7 @@ export interface EventFilterParams {
   event_type?: string;
   country?: string;
   network?: string;
+  ip_category?: string;
   request_status?: string;
   date_from?: string;
   date_to?: string;
@@ -13,6 +14,68 @@ export interface EventFilterParams {
   reported_to?: string;
   scammer_only?: boolean;
   case_window_only?: boolean;
+}
+
+export function mapIpCategoryLabelToCode(val: string): string {
+  const s = String(val || "").trim();
+  const up = s.toUpperCase();
+  if (up === "MOBILE_TH" || s.includes("มือถือไทย")) return "MOBILE_TH";
+  if (up === "HOME_TH" || s.includes("เน็ตบ้าน")) return "HOME_TH";
+  if (up === "IDC_CLOUD_VPN" || up.includes("CLOUD") || up.includes("IDC") || up.includes("VPN")) {
+    return "IDC_CLOUD_VPN";
+  }
+  if (up === "FOREIGN_ISP" || s.includes("ต่างประเทศ")) return "FOREIGN_ISP";
+  if (up === "UNKNOWN" || s === "(ว่าง)" || s === "—" || s === "ไม่ระบุ") return "UNKNOWN";
+  return up;
+}
+
+export function buildIpCategorySqlCondition(
+  ipCategory?: string,
+  colCategories?: string[]
+): { sqls: string[]; params: unknown[]; needsRdap: boolean } {
+  const sqls: string[] = [];
+  const params: unknown[] = [];
+  let needsRdap = false;
+
+  const ic = String(ipCategory || "").trim().toUpperCase();
+  if (ic === "THAI_SUBSCRIBER") {
+    sqls.push(`e.no_ip_data = 0 AND r.network_category IN ('MOBILE_TH', 'HOME_TH')`);
+    needsRdap = true;
+  } else if (
+    ic === "MOBILE_TH" ||
+    ic === "HOME_TH" ||
+    ic === "IDC_CLOUD_VPN" ||
+    ic === "FOREIGN_ISP"
+  ) {
+    sqls.push(`e.no_ip_data = 0 AND r.network_category = ?`);
+    params.push(ic);
+    needsRdap = true;
+  } else if (ic === "UNKNOWN") {
+    sqls.push(`(e.no_ip_data = 1 OR r.id IS NULL OR r.network_category IN ('', 'UNKNOWN'))`);
+    needsRdap = true;
+  }
+
+  if (colCategories && colCategories.length > 0) {
+    const codes = Array.from(new Set(colCategories.map(mapIpCategoryLabelToCode).filter(Boolean)));
+    const knownCodes = codes.filter((c) => c !== "UNKNOWN");
+    const includeUnknown = codes.includes("UNKNOWN");
+    const orParts: string[] = [];
+    if (knownCodes.length > 0) {
+      orParts.push(
+        `(e.no_ip_data = 0 AND r.network_category IN (${knownCodes.map(() => "?").join(",")}))`
+      );
+      params.push(...knownCodes);
+    }
+    if (includeUnknown) {
+      orParts.push(`(e.no_ip_data = 1 OR r.id IS NULL OR r.network_category IN ('', 'UNKNOWN'))`);
+    }
+    if (orParts.length > 0) {
+      sqls.push(orParts.length === 1 ? orParts[0] : `(${orParts.join(" OR ")})`);
+      needsRdap = true;
+    }
+  }
+
+  return { sqls, params, needsRdap };
 }
 
 export function buildEventWhereClause(filters: EventFilterParams): { whereSql: string; params: unknown[] } {
@@ -36,6 +99,11 @@ export function buildEventWhereClause(filters: EventFilterParams): { whereSql: s
   if (filters.network) {
     where.push(`r.network_name = ?`);
     params.push(filters.network);
+  }
+  if (filters.ip_category) {
+    const catCond = buildIpCategorySqlCondition(filters.ip_category);
+    where.push(...catCond.sqls);
+    params.push(...catCond.params);
   }
   if (filters.date_from) {
     where.push(`e.event_local >= ?`);
@@ -104,7 +172,7 @@ export function parseListParam(sp: URLSearchParams, key: string): string[] {
 
 /**
  * Builds the complete SQL WHERE clause from URLSearchParams including BOTH
- * top-bar filters AND all 15 Excel-style column popover filters (`col_*`).
+ * top-bar filters AND all 16 Excel-style column popover filters (`col_*`).
  */
 export function buildFullEventWhereFromSearchParams(sp: URLSearchParams): {
   conds: string[];
@@ -117,6 +185,7 @@ export function buildFullEventWhereFromSearchParams(sp: URLSearchParams): {
   const search = (sp.get("search") || "").trim() || undefined;
   const country = (sp.get("country") || "").trim() || undefined;
   const network = (sp.get("network") || "").trim() || undefined;
+  const ipCategory = (sp.get("ip_category") || "").trim() || undefined;
   const requestStatus = (sp.get("request_status") || "").trim() || undefined;
 
   const base = buildEventWhereClause({
@@ -125,6 +194,7 @@ export function buildFullEventWhereFromSearchParams(sp: URLSearchParams): {
     event_type: (sp.get("event_type") || "").trim() || undefined,
     country,
     network,
+    ip_category: ipCategory,
     request_status: requestStatus,
     date_from: (sp.get("date_from") || "").trim() || undefined,
     date_to: (sp.get("date_to") || "").trim() || undefined,
@@ -135,7 +205,7 @@ export function buildFullEventWhereFromSearchParams(sp: URLSearchParams): {
   });
 
   let needsSa = Boolean(search && !ipToBuffer(search));
-  let needsRdap = Boolean(country || network || (search && !ipToBuffer(search)));
+  let needsRdap = Boolean(country || network || ipCategory || (search && !ipToBuffer(search)));
   let needsTracking = Boolean(
     (requestStatus && requestStatus !== "no_ip_data") || (search && !ipToBuffer(search))
   );
@@ -191,6 +261,13 @@ export function buildFullEventWhereFromSearchParams(sp: URLSearchParams): {
       extraWhere.push(`e.ip_bin IN (${ipBufs.map(() => "?").join(",")})`);
       params.push(...ipBufs);
     }
+  }
+  const colIpCategory = parseListParam(sp, "col_ip_category");
+  if (colIpCategory.length) {
+    const catCond = buildIpCategorySqlCondition(undefined, colIpCategory);
+    extraWhere.push(...catCond.sqls);
+    params.push(...catCond.params);
+    if (catCond.needsRdap) needsRdap = true;
   }
   const colNetwork = parseListParam(sp, "col_network");
   if (colNetwork.length) {

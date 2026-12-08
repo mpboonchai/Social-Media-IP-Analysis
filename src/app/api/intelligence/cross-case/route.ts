@@ -13,6 +13,7 @@ export interface AccessIpInfo {
   ip: string;
   isp: string;
   country: string;
+  datetimes: string[];
 }
 
 export interface KnownEntityDetail {
@@ -233,10 +234,25 @@ async function resolveAccessIpMap(
       ip,
       isp: meta?.isp || "ไม่ทราบผู้ให้บริการ",
       country: meta?.country || "ไม่ทราบประเทศ",
+      datetimes: [],
     });
   }
 
   return resultMap;
+}
+
+function formatAccessDatetime(raw?: string | null): string {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2}:\d{2})/);
+  if (m) return `${m[3]}/${m[2]}/${m[1]} ${m[4]}`;
+  return s;
+}
+
+interface AccessIpExtra {
+  isp?: string;
+  country?: string;
+  datetimes: Set<string>;
 }
 
 interface EntityBuilder {
@@ -246,7 +262,7 @@ interface EntityBuilder {
   phones: Set<string>;
   emails: Set<string>;
   addresses: Set<string>;
-  access_ips: Set<string>;
+  access_ips: Map<string, AccessIpExtra>;
 }
 
 function addEntityRowToMap(
@@ -260,6 +276,9 @@ function addEntityRowToMap(
     emailRaw: string;
     addressRaw: string;
     accessIps: string[];
+    accessDatetime: string;
+    accessIsp: string;
+    accessCountry: string;
   }
 ) {
   if (!indexKey) return;
@@ -277,7 +296,7 @@ function addEntityRowToMap(
       phones: new Set(),
       emails: new Set(),
       addresses: new Set(),
-      access_ips: new Set(),
+      access_ips: new Map(),
     };
     subMap.set(row.cKey, b);
   }
@@ -288,7 +307,31 @@ function addEntityRowToMap(
   if (row.phoneRaw) b.phones.add(row.phoneRaw);
   if (row.emailRaw) b.emails.add(row.emailRaw);
   if (row.addressRaw) b.addresses.add(row.addressRaw);
-  row.accessIps.forEach((ip) => b!.access_ips.add(ip));
+  for (const ip of row.accessIps) {
+    let extra = b.access_ips.get(ip);
+    if (!extra) {
+      extra = { datetimes: new Set() };
+      b.access_ips.set(ip, extra);
+    }
+    if (row.accessIsp && !extra.isp) extra.isp = row.accessIsp;
+    if (row.accessCountry && !extra.country) extra.country = row.accessCountry;
+    if (row.accessDatetime) extra.datetimes.add(row.accessDatetime);
+  }
+}
+
+function buildAccessIpDetails(
+  accessMap: Map<string, AccessIpExtra>,
+  rdapMap: Map<string, AccessIpInfo>
+): AccessIpInfo[] {
+  return Array.from(accessMap.entries()).map(([ip, extra]) => {
+    const fallback = rdapMap.get(ip);
+    return {
+      ip,
+      isp: extra.isp || fallback?.isp || "ไม่ทราบผู้ให้บริการ",
+      country: extra.country || fallback?.country || "ไม่ทราบประเทศ",
+      datetimes: Array.from(extra.datetimes),
+    };
+  });
 }
 
 function finalizeEntityList(
@@ -303,9 +346,7 @@ function finalizeEntityList(
     phones: Array.from(b.phones),
     emails: Array.from(b.emails),
     addresses: Array.from(b.addresses),
-    access_ips: Array.from(b.access_ips).map(
-      (ip) => accessIpMap.get(ip) || { ip, isp: "ไม่ทราบผู้ให้บริการ", country: "ไม่ทราบประเทศ" }
-    ),
+    access_ips: buildAccessIpDetails(b.access_ips, accessIpMap),
   }));
 }
 
@@ -407,6 +448,10 @@ async function buildCrossCasePayload(force = false): Promise<CachedCrossCasePayl
          COALESCE(TRIM(t.entity_email), '') AS entity_email,
          COALESCE(TRIM(t.entity_address), '') AS entity_address,
          COALESCE(TRIM(t.access_ip), '') AS access_ip,
+         COALESCE(TRIM(t.access_datetime_local), '') AS access_datetime_local,
+         COALESCE(TRIM(t.access_ip_country), '') AS access_ip_country,
+         COALESCE(TRIM(t.access_network), '') AS access_network,
+         COALESCE(TRIM(t.access_isp), '') AS access_isp,
          COALESCE(TRIM(t.letter_number), '') AS letter_number,
          INET6_NTOA(e.ip_bin) AS ip,
          e.ip_version,
@@ -443,7 +488,7 @@ async function buildCrossCasePayload(force = false): Promise<CachedCrossCasePayl
       phones: Set<string>;
       emails: Set<string>;
       addresses: Set<string>;
-      access_ips: Set<string>;
+      access_ips: Map<string, AccessIpExtra>;
       letters: Set<string>;
       cases: Set<string>;
       insts: Set<string>;
@@ -463,6 +508,13 @@ async function buildCrossCasePayload(force = false): Promise<CachedCrossCasePayl
     const accessIpRaw = String(r.access_ip || "").trim();
     const parsedAccessIps = extractCleanIps(accessIpRaw);
     parsedAccessIps.forEach((ip) => allAccessIps.add(ip));
+
+    const accessDt = formatAccessDatetime(r.access_datetime_local);
+    const accNet = String(r.access_network || "").trim();
+    const accIspRaw = String(r.access_isp || "").trim();
+    const accessIsp = normalizeIspName(accNet, accIspRaw) || accIspRaw || accNet;
+    const accCountryRaw = String(r.access_ip_country || "").trim();
+    const accessCountry = normalizeCountry(accCountryRaw) || accCountryRaw;
 
     const cKey = uid
       ? `uid:${uid.toLowerCase()}`
@@ -485,6 +537,9 @@ async function buildCrossCasePayload(force = false): Promise<CachedCrossCasePayl
         emailRaw,
         addressRaw,
         accessIps: parsedAccessIps,
+        accessDatetime: accessDt,
+        accessIsp,
+        accessCountry,
       });
     }
     if (Number(r.ip_version) === 6 && r.pfx8) {
@@ -501,6 +556,9 @@ async function buildCrossCasePayload(force = false): Promise<CachedCrossCasePayl
           emailRaw,
           addressRaw,
           accessIps: parsedAccessIps,
+          accessDatetime: accessDt,
+          accessIsp,
+          accessCountry,
         });
       }
     }
@@ -514,7 +572,7 @@ async function buildCrossCasePayload(force = false): Promise<CachedCrossCasePayl
         phones: new Set(),
         emails: new Set(),
         addresses: new Set(),
-        access_ips: new Set(),
+        access_ips: new Map(),
         letters: new Set(),
         cases: new Set(),
         insts: new Set(),
@@ -529,10 +587,16 @@ async function buildCrossCasePayload(force = false): Promise<CachedCrossCasePayl
     if (phoneRaw) g.phones.add(phoneRaw);
     if (emailRaw) g.emails.add(emailRaw);
     if (addressRaw) g.addresses.add(addressRaw);
-    if (parsedAccessIps.length > 0) {
-      parsedAccessIps.forEach((ip) => g!.access_ips.add(ip));
-    } else if (accessIpRaw) {
-      g.access_ips.add(accessIpRaw);
+    const accessTargets = parsedAccessIps.length > 0 ? parsedAccessIps : accessIpRaw ? [accessIpRaw] : [];
+    for (const aip of accessTargets) {
+      let extra = g.access_ips.get(aip);
+      if (!extra) {
+        extra = { datetimes: new Set() };
+        g.access_ips.set(aip, extra);
+      }
+      if (accessIsp && !extra.isp) extra.isp = accessIsp;
+      if (accessCountry && !extra.country) extra.country = accessCountry;
+      if (accessDt) extra.datetimes.add(accessDt);
     }
     if (r.letter_number) g.letters.add(String(r.letter_number));
 
@@ -776,7 +840,7 @@ async function buildCrossCasePayload(force = false): Promise<CachedCrossCasePayl
   // --- Assemble 3: Subscriber / Entity Clusters ---
   const entities: EntityClusterItem[] = Array.from(entMap.values())
     .map((g) => {
-      const accessList = Array.from(g.access_ips);
+      const accessDetails = buildAccessIpDetails(g.access_ips, accessIpMap);
       return {
         cluster_key: g.cluster_key,
         display_name: g.display_name,
@@ -784,10 +848,8 @@ async function buildCrossCasePayload(force = false): Promise<CachedCrossCasePayl
         phones: Array.from(g.phones),
         emails: Array.from(g.emails),
         addresses: Array.from(g.addresses),
-        access_ips: accessList,
-        access_ip_details: accessList.map(
-          (ip) => accessIpMap.get(ip) || { ip, isp: "ไม่ทราบผู้ให้บริการ", country: "ไม่ทราบประเทศ" }
-        ),
+        access_ips: accessDetails.map((a) => a.ip),
+        access_ip_details: accessDetails,
         letter_numbers: Array.from(g.letters),
         account_count: g.accountNames.size,
         case_count: g.cases.size > 0 ? g.cases.size : g.insts.size,

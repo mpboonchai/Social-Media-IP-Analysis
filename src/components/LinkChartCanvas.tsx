@@ -39,6 +39,7 @@ export interface GraphNode {
     isp?: string;
     country?: string;
     ip?: string;
+    datetimes?: string[];
     phones?: string[];
     userIds?: string[];
     emails?: string[];
@@ -271,8 +272,11 @@ function buildGraphData(
           id: aipId,
           type: "access_ip",
           label: aip.ip,
-          sublabel: truncate(`${aip.isp}, ${aip.country}`, 28),
-          meta: { ip: aip.ip, isp: aip.isp, country: aip.country },
+          sublabel: truncate(
+            `${aip.isp}, ${aip.country}${aip.datetimes?.[0] ? ` · ${aip.datetimes[0]}` : ""}`,
+            32
+          ),
+          meta: { ip: aip.ip, isp: aip.isp, country: aip.country, datetimes: aip.datetimes },
         });
         ensureEdge({
           id: `e:${entId}->${aipId}`,
@@ -336,8 +340,11 @@ function buildGraphData(
           id: aipId,
           type: "access_ip",
           label: aip.ip,
-          sublabel: truncate(`${aip.isp}, ${aip.country}`, 28),
-          meta: { ip: aip.ip, isp: aip.isp, country: aip.country },
+          sublabel: truncate(
+            `${aip.isp}, ${aip.country}${aip.datetimes?.[0] ? ` · ${aip.datetimes[0]}` : ""}`,
+            32
+          ),
+          meta: { ip: aip.ip, isp: aip.isp, country: aip.country, datetimes: aip.datetimes },
         });
         ensureEdge({
           id: `e:${entId}->${aipId}`,
@@ -1674,6 +1681,12 @@ export default function LinkChartCanvas({
                 <div>
                   <span className="text-blue-300">ประเทศ: </span>
                   <strong className="text-white">{selectedNode.meta.country}</strong>
+                </div>
+              )}
+              {selectedNode.meta.datetimes && selectedNode.meta.datetimes.length > 0 && (
+                <div className="font-mono text-sky-200">
+                  <span className="text-blue-300 font-sans">วันเวลาที่ใช้งานไอพี: </span>
+                  {selectedNode.meta.datetimes.join(" , ")}
                 </div>
               )}
               {selectedNode.meta.letterNumbers && selectedNode.meta.letterNumbers.length > 0 && (

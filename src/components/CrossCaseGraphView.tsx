@@ -50,7 +50,10 @@ function csvEscape(v: unknown): string {
 }
 
 function formatAccessIpText(a: AccessIpInfo): string {
-  return `${a.ip} (${a.isp}, ${a.country})`;
+  const base = `${a.ip} (${a.isp}, ${a.country})`;
+  return a.datetimes && a.datetimes.length > 0
+    ? `${base} [${a.datetimes.join(", ")}]`
+    : base;
 }
 
 function formatKnownEntitiesCsv(entities: KnownEntityDetail[]): string {
@@ -122,7 +125,7 @@ function KnownEntitiesCell({
             </div>
           )}
           {ent.access_ips.length > 0 && (
-            <div className="font-mono text-violet-200 pt-0.5 leading-snug">
+            <div className="font-mono text-violet-200 pt-0.5 leading-snug space-y-0.5">
               <span className="text-violet-300 font-semibold">Access IP ชั้นที่ 2: </span>
               {ent.access_ips.map((a, idx) => (
                 <span key={a.ip}>
@@ -131,6 +134,11 @@ function KnownEntitiesCell({
                   <span className="text-violet-300">
                     ({a.isp}, {a.country})
                   </span>
+                  {a.datetimes && a.datetimes.length > 0 && (
+                    <span className="text-sky-200">
+                      {" "}· ใช้งานเมื่อ {a.datetimes.join(", ")}
+                    </span>
+                  )}
                 </span>
               ))}
             </div>
@@ -929,7 +937,7 @@ export default function CrossCaseGraphView({
                       </div>
                     )}
                     {ent.access_ip_details.length > 0 && (
-                      <div className="font-mono text-violet-200">
+                      <div className="font-mono text-violet-200 leading-snug">
                         <span className="text-violet-300 font-semibold">Access IP ชั้นที่ 2: </span>
                         {ent.access_ip_details.map((a, idx) => (
                           <span key={a.ip}>
@@ -938,6 +946,11 @@ export default function CrossCaseGraphView({
                             <span className="text-violet-300">
                               ({a.isp}, {a.country})
                             </span>
+                            {a.datetimes && a.datetimes.length > 0 && (
+                              <span className="text-sky-200">
+                                {" "}· ใช้งานเมื่อ {a.datetimes.join(", ")}
+                              </span>
+                            )}
                           </span>
                         ))}
                       </div>

@@ -4,8 +4,26 @@ import { getPool } from "@/db";
 import { getSessionUser } from "@/lib/auth";
 import { resolveIpCategoryMeta, type IpCategoryCode } from "@/lib/ip-category";
 import { normalizeIspName } from "@/lib/isp-normalize";
+import { ipToBuffer, normalizeCountry } from "@/lib/ip-utils";
+import { lookupOrFetchRdap } from "@/lib/rdap/lookup";
 
 export const maxDuration = 60;
+
+export interface AccessIpInfo {
+  ip: string;
+  isp: string;
+  country: string;
+}
+
+export interface KnownEntityDetail {
+  cluster_key: string;
+  display_name: string;
+  user_ids: string[];
+  phones: string[];
+  emails: string[];
+  addresses: string[];
+  access_ips: AccessIpInfo[];
+}
 
 export interface SharedIpClusterItem {
   ip: string;
@@ -18,6 +36,7 @@ export interface SharedIpClusterItem {
   total_events: number;
   requested_events: number;
   known_entity_names: string[];
+  known_entities: KnownEntityDetail[];
   letter_numbers: string[];
   case_ids: string[];
   inst_ids: string[];
@@ -46,7 +65,11 @@ export interface SharedIpv6SubnetItem {
   account_count: number;
   case_count: number;
   total_events: number;
+  requested_events: number;
+  letter_numbers: string[];
+  known_entities: KnownEntityDetail[];
   case_ids: string[];
+  inst_ids: string[];
   accounts: Array<{
     account_name: string;
     platform: string;
@@ -64,6 +87,7 @@ export interface EntityClusterItem {
   emails: string[];
   addresses: string[];
   access_ips: string[];
+  access_ip_details: AccessIpInfo[];
   letter_numbers: string[];
   account_count: number;
   case_count: number;
@@ -113,6 +137,30 @@ function splitTokens(raw?: string | null): string[] {
   return out;
 }
 
+function extractCleanIps(raw?: string | null): string[] {
+  if (!raw) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const part of String(raw).split(/[\s,;|]+/)) {
+    let token = part.trim();
+    if (!token) continue;
+    // Strip [IPv6]:port
+    const bracketMatch = token.match(/^\[([^\]]+)\](?::\d+)?$/);
+    if (bracketMatch) {
+      token = bracketMatch[1];
+    } else if (/^\d{1,3}(?:\.\d{1,3}){3}:\d+$/.test(token)) {
+      // Strip IPv4:port
+      token = token.replace(/:\d+$/, "");
+    }
+    const parsed = ipToBuffer(token);
+    if (parsed && !seen.has(token)) {
+      seen.add(token);
+      out.push(token);
+    }
+  }
+  return out;
+}
+
 function formatIpv6Prefix64(buf8: Buffer): string {
   if (!buf8 || buf8.length < 8) return "::/64";
   const groups: string[] = [];
@@ -120,6 +168,145 @@ function formatIpv6Prefix64(buf8: Buffer): string {
     groups.push(buf8.readUInt16BE(i).toString(16));
   }
   return `${groups.join(":")}::/64`;
+}
+
+async function resolveAccessIpMap(
+  pool: mysql.Pool,
+  rawIps: Iterable<string>
+): Promise<Map<string, AccessIpInfo>> {
+  const uniqueIps = Array.from(new Set(rawIps)).filter(Boolean);
+  const resultMap = new Map<string, AccessIpInfo>();
+  if (uniqueIps.length === 0) return resultMap;
+
+  const ipToRdapId = new Map<string, number>();
+  const rdapIds = new Set<number>();
+
+  const [firstIp, ...restIps] = uniqueIps;
+  try {
+    const firstHit = await lookupOrFetchRdap(pool, firstIp);
+    if (firstHit.id) {
+      ipToRdapId.set(firstIp, firstHit.id);
+      rdapIds.add(firstHit.id);
+    }
+  } catch {
+    // Ignore transient RDAP fetch failure for individual access IP
+  }
+
+  await Promise.all(
+    restIps.map(async (ip) => {
+      try {
+        const hit = await lookupOrFetchRdap(pool, ip);
+        if (hit.id) {
+          ipToRdapId.set(ip, hit.id);
+          rdapIds.add(hit.id);
+        }
+      } catch {
+        // Ignore transient RDAP fetch failure for individual access IP
+      }
+    })
+  );
+
+  const rdapMetaMap = new Map<number, { isp: string; country: string }>();
+  if (rdapIds.size > 0) {
+    const idList = Array.from(rdapIds);
+    const [rdapRows] = await pool.query<mysql.RowDataPacket[]>(
+      `SELECT id, COALESCE(network_name, '') AS network_name,
+              COALESCE(owner_name, '') AS owner_name,
+              COALESCE(country, '') AS country
+       FROM rdap_networks
+       WHERE id IN (${idList.map(() => "?").join(",")})`,
+      idList
+    );
+    for (const rr of rdapRows) {
+      const net = String(rr.network_name || "").trim();
+      const own = String(rr.owner_name || "").trim();
+      const isp = normalizeIspName(net, own) || net || own || "ไม่ทราบผู้ให้บริการ";
+      const country = normalizeCountry(String(rr.country || "")) || String(rr.country || "").trim() || "ไม่ทราบประเทศ";
+      rdapMetaMap.set(Number(rr.id), { isp, country });
+    }
+  }
+
+  for (const ip of uniqueIps) {
+    const rid = ipToRdapId.get(ip);
+    const meta = rid ? rdapMetaMap.get(rid) : undefined;
+    resultMap.set(ip, {
+      ip,
+      isp: meta?.isp || "ไม่ทราบผู้ให้บริการ",
+      country: meta?.country || "ไม่ทราบประเทศ",
+    });
+  }
+
+  return resultMap;
+}
+
+interface EntityBuilder {
+  cluster_key: string;
+  display_name: string;
+  user_ids: Set<string>;
+  phones: Set<string>;
+  emails: Set<string>;
+  addresses: Set<string>;
+  access_ips: Set<string>;
+}
+
+function addEntityRowToMap(
+  map: Map<string, Map<string, EntityBuilder>>,
+  indexKey: string,
+  row: {
+    cKey: string;
+    displayName: string;
+    uid: string;
+    phoneRaw: string;
+    emailRaw: string;
+    addressRaw: string;
+    accessIps: string[];
+  }
+) {
+  if (!indexKey) return;
+  let subMap = map.get(indexKey);
+  if (!subMap) {
+    subMap = new Map();
+    map.set(indexKey, subMap);
+  }
+  let b = subMap.get(row.cKey);
+  if (!b) {
+    b = {
+      cluster_key: row.cKey,
+      display_name: row.displayName,
+      user_ids: new Set(),
+      phones: new Set(),
+      emails: new Set(),
+      addresses: new Set(),
+      access_ips: new Set(),
+    };
+    subMap.set(row.cKey, b);
+  }
+  if (row.displayName && row.displayName.length > b.display_name.length) {
+    b.display_name = row.displayName;
+  }
+  if (row.uid) b.user_ids.add(row.uid);
+  if (row.phoneRaw) b.phones.add(row.phoneRaw);
+  if (row.emailRaw) b.emails.add(row.emailRaw);
+  if (row.addressRaw) b.addresses.add(row.addressRaw);
+  row.accessIps.forEach((ip) => b!.access_ips.add(ip));
+}
+
+function finalizeEntityList(
+  subMap: Map<string, EntityBuilder> | undefined,
+  accessIpMap: Map<string, AccessIpInfo>
+): KnownEntityDetail[] {
+  if (!subMap) return [];
+  return Array.from(subMap.values()).map((b) => ({
+    cluster_key: b.cluster_key,
+    display_name: b.display_name,
+    user_ids: Array.from(b.user_ids),
+    phones: Array.from(b.phones),
+    emails: Array.from(b.emails),
+    addresses: Array.from(b.addresses),
+    access_ips: Array.from(b.access_ips).map(
+      (ip) => accessIpMap.get(ip) || { ip, isp: "ไม่ทราบผู้ให้บริการ", country: "ไม่ทราบประเทศ" }
+    ),
+  }));
 }
 
 async function buildCrossCasePayload(force = false): Promise<CachedCrossCasePayload> {
@@ -132,7 +319,7 @@ async function buildCrossCasePayload(force = false): Promise<CachedCrossCasePayl
 
   // Run all 3 intelligence queries in parallel!
   const [sharedIpDetailRes, ipv6SubnetRes, entityRowsRes] = await Promise.all([
-    // 1. Top 400 Thai Mobile & Home Subscriber IPs shared across >= 2 distinct social accounts
+    // 1. Top 350 Thai Mobile & Home Subscriber IPs shared across >= 2 distinct social accounts
     pool.query<mysql.RowDataPacket[]>(
       `SELECT
          INET6_NTOA(e.ip_bin) AS ip,
@@ -186,7 +373,9 @@ async function buildCrossCasePayload(force = false): Promise<CachedCrossCasePayl
          COALESCE(r.network_name, '') AS network,
          COALESCE(r.owner_name, '') AS owner,
          COALESCE(r.network_category, '') AS network_category,
-         COUNT(*) AS ev_cnt
+         COUNT(*) AS ev_cnt,
+         SUM(CASE WHEN COALESCE(t.requested, 0) = 1 THEN 1 ELSE 0 END) AS req_cnt,
+         GROUP_CONCAT(DISTINCT NULLIF(TRIM(t.letter_number), '') SEPARATOR ' / ') AS letters
        FROM (
          SELECT LEFT(e2.ip_bin, 8) AS pfx8, COUNT(DISTINCT e2.ip_bin) AS distinct_ips
          FROM ip_events e2
@@ -205,6 +394,7 @@ async function buildCrossCasePayload(force = false): Promise<CachedCrossCasePayl
        JOIN ip_events e ON e.ip_version = 6 AND LEFT(e.ip_bin, 8) = top_sub.pfx8 AND e.no_ip_data = 0
        JOIN social_accounts sa ON sa.id = e.account_id
        LEFT JOIN rdap_networks r ON r.id = e.rdap_network_id
+       LEFT JOIN ip_request_tracking t ON t.ip_event_id = e.id
        GROUP BY top_sub.pfx8, top_sub.distinct_ips, e.account_id, sa.account_name, e.platform, r.network_name, r.owner_name, r.network_category`
     ),
 
@@ -219,6 +409,8 @@ async function buildCrossCasePayload(force = false): Promise<CachedCrossCasePayl
          COALESCE(TRIM(t.access_ip), '') AS access_ip,
          COALESCE(TRIM(t.letter_number), '') AS letter_number,
          INET6_NTOA(e.ip_bin) AS ip,
+         e.ip_version,
+         LEFT(e.ip_bin, 8) AS pfx8,
          DATE_FORMAT(e.event_local, '%Y-%m-%d %H:%i:%s') AS local_time,
          e.platform,
          COALESCE(e.tpo_code, '') AS tpo_code,
@@ -236,6 +428,137 @@ async function buildCrossCasePayload(force = false): Promise<CachedCrossCasePayl
        ORDER BY e.event_local DESC`
     ),
   ]);
+
+  // --- First Pass on Entity Rows: collect all Access IPs & index by IP / IPv6 /64 ---
+  const allAccessIps = new Set<string>();
+  const entitiesByIp = new Map<string, Map<string, EntityBuilder>>();
+  const entitiesByPfx64 = new Map<string, Map<string, EntityBuilder>>();
+
+  const entMap = new Map<
+    string,
+    {
+      cluster_key: string;
+      display_name: string;
+      user_ids: Set<string>;
+      phones: Set<string>;
+      emails: Set<string>;
+      addresses: Set<string>;
+      access_ips: Set<string>;
+      letters: Set<string>;
+      cases: Set<string>;
+      insts: Set<string>;
+      accountNames: Set<string>;
+      event_count: number;
+      accounts: EntityClusterItem["accounts"];
+    }
+  >();
+
+  for (const r of entityRowsRes[0]) {
+    const name = String(r.entity_name || "").trim();
+    const uid = String(r.entity_user_id || "").trim();
+    const phoneRaw = String(r.entity_phone || "").trim();
+    const phoneNorm = phoneRaw.replace(/[\s-]+/g, "");
+    const emailRaw = String(r.entity_email || "").trim();
+    const addressRaw = String(r.entity_address || "").trim();
+    const accessIpRaw = String(r.access_ip || "").trim();
+    const parsedAccessIps = extractCleanIps(accessIpRaw);
+    parsedAccessIps.forEach((ip) => allAccessIps.add(ip));
+
+    const cKey = uid
+      ? `uid:${uid.toLowerCase()}`
+      : phoneNorm && phoneNorm.length >= 8
+      ? `tel:${phoneNorm}`
+      : name
+      ? `name:${name.toLowerCase().replace(/\s+/g, " ")}`
+      : `aip:${accessIpRaw}`;
+
+    const displayName =
+      name || (phoneRaw ? `เบอร์โทร ${phoneRaw}` : uid || `Access IP ${accessIpRaw}`);
+
+    const evIp = String(r.ip || "").trim();
+    if (evIp) {
+      addEntityRowToMap(entitiesByIp, evIp, {
+        cKey,
+        displayName,
+        uid,
+        phoneRaw,
+        emailRaw,
+        addressRaw,
+        accessIps: parsedAccessIps,
+      });
+    }
+    if (Number(r.ip_version) === 6 && r.pfx8) {
+      const pfxBuf = Buffer.isBuffer(r.pfx8)
+        ? r.pfx8
+        : Buffer.from(String(r.pfx8), "binary");
+      const pfxHex = pfxBuf.toString("hex");
+      if (pfxHex) {
+        addEntityRowToMap(entitiesByPfx64, pfxHex, {
+          cKey,
+          displayName,
+          uid,
+          phoneRaw,
+          emailRaw,
+          addressRaw,
+          accessIps: parsedAccessIps,
+        });
+      }
+    }
+
+    let g = entMap.get(cKey);
+    if (!g) {
+      g = {
+        cluster_key: cKey,
+        display_name: displayName,
+        user_ids: new Set(),
+        phones: new Set(),
+        emails: new Set(),
+        addresses: new Set(),
+        access_ips: new Set(),
+        letters: new Set(),
+        cases: new Set(),
+        insts: new Set(),
+        accountNames: new Set(),
+        event_count: 0,
+        accounts: [],
+      };
+      entMap.set(cKey, g);
+    }
+    if (name && name.length > g.display_name.length) g.display_name = name;
+    if (uid) g.user_ids.add(uid);
+    if (phoneRaw) g.phones.add(phoneRaw);
+    if (emailRaw) g.emails.add(emailRaw);
+    if (addressRaw) g.addresses.add(addressRaw);
+    if (parsedAccessIps.length > 0) {
+      parsedAccessIps.forEach((ip) => g!.access_ips.add(ip));
+    } else if (accessIpRaw) {
+      g.access_ips.add(accessIpRaw);
+    }
+    if (r.letter_number) g.letters.add(String(r.letter_number));
+
+    const tpos = splitTokens(r.tpo_code);
+    const insts = splitTokens(r.inst_id);
+    tpos.forEach((t) => g!.cases.add(t));
+    insts.forEach((ins) => g!.insts.add(ins));
+    if (r.account_name) g.accountNames.add(String(r.account_name));
+    g.event_count += 1;
+
+    if (g.accounts.length < 25) {
+      g.accounts.push({
+        account_name: String(r.account_name || ""),
+        platform: String(r.platform || ""),
+        tpo_code: tpos.join(" / "),
+        inst_id: insts.join(" / "),
+        ip: evIp,
+        network: String(r.network || ""),
+        local_time: String(r.local_time || ""),
+        letter_number: String(r.letter_number || ""),
+      });
+    }
+  }
+
+  // Resolve ISP & Country for all Access IPs (2nd-tier IPs) in parallel
+  const accessIpMap = await resolveAccessIpMap(pool, allAccessIps);
 
   // --- Assemble 1: Shared Exact Thai Subscriber IPs ---
   const ipGroupMap = new Map<
@@ -323,6 +646,7 @@ async function buildCrossCasePayload(force = false): Promise<CachedCrossCasePayl
       });
       g.accounts.sort((a, b) => b.event_count - a.event_count);
       const effectiveCases = g.cases.size > 0 ? g.cases.size : g.insts.size;
+      const knownEntities = finalizeEntityList(entitiesByIp.get(g.ip), accessIpMap);
       return {
         ip: g.ip,
         network: g.network,
@@ -334,6 +658,7 @@ async function buildCrossCasePayload(force = false): Promise<CachedCrossCasePayl
         total_events: g.total_events,
         requested_events: g.requested_events,
         known_entity_names: Array.from(g.entity_names),
+        known_entities: knownEntities,
         letter_numbers: Array.from(g.letters),
         case_ids: Array.from(g.cases),
         inst_ids: Array.from(g.insts),
@@ -344,6 +669,7 @@ async function buildCrossCasePayload(force = false): Promise<CachedCrossCasePayl
     })
     .sort(
       (a, b) =>
+        b.known_entities.length - a.known_entities.length ||
         b.known_entity_names.length - a.known_entity_names.length ||
         b.case_count - a.case_count ||
         b.account_count - a.account_count ||
@@ -354,6 +680,7 @@ async function buildCrossCasePayload(force = false): Promise<CachedCrossCasePayl
   const subMap = new Map<
     string,
     {
+      pfxHex: string;
       subnet_prefix: string;
       sample_ip: string;
       distinct_ips: number;
@@ -361,7 +688,10 @@ async function buildCrossCasePayload(force = false): Promise<CachedCrossCasePayl
       owner: string;
       network_category: string;
       total_events: number;
+      requested_events: number;
+      letters: Set<string>;
       cases: Set<string>;
+      insts: Set<string>;
       accounts: SharedIpv6SubnetItem["accounts"];
     }
   >();
@@ -373,6 +703,7 @@ async function buildCrossCasePayload(force = false): Promise<CachedCrossCasePayl
     let g = subMap.get(pfxHex);
     if (!g) {
       g = {
+        pfxHex,
         subnet_prefix: formatIpv6Prefix64(pfxBuf),
         sample_ip: String(r.sample_ip || ""),
         distinct_ips: Number(r.distinct_ips || 0),
@@ -380,16 +711,22 @@ async function buildCrossCasePayload(force = false): Promise<CachedCrossCasePayl
         owner: String(r.owner || ""),
         network_category: String(r.network_category || ""),
         total_events: 0,
+        requested_events: 0,
+        letters: new Set(),
         cases: new Set(),
+        insts: new Set(),
         accounts: [],
       };
       subMap.set(pfxHex, g);
     }
     const evCnt = Number(r.ev_cnt || 0);
     g.total_events += evCnt;
+    g.requested_events += Number(r.req_cnt || 0);
+    splitTokens(r.letters).forEach((l) => g!.letters.add(l));
     const tpos = splitTokens(r.tpo_code);
     const insts = splitTokens(r.inst_id);
     tpos.forEach((t) => g!.cases.add(t));
+    insts.forEach((ins) => g!.insts.add(ins));
 
     g.accounts.push({
       account_name: String(r.account_name || ""),
@@ -409,6 +746,7 @@ async function buildCrossCasePayload(force = false): Promise<CachedCrossCasePayl
         country: "Thailand",
       });
       g.accounts.sort((a, b) => b.event_count - a.event_count);
+      const knownEntities = finalizeEntityList(entitiesByPfx64.get(g.pfxHex), accessIpMap);
       return {
         subnet_prefix: g.subnet_prefix,
         sample_ip: g.sample_ip,
@@ -417,119 +755,48 @@ async function buildCrossCasePayload(force = false): Promise<CachedCrossCasePayl
         ip_category_short: catMeta.shortLabel,
         distinct_ips_in_subnet: g.distinct_ips,
         account_count: g.accounts.length,
-        case_count: g.cases.size,
+        case_count: g.cases.size > 0 ? g.cases.size : g.insts.size,
         total_events: g.total_events,
+        requested_events: g.requested_events,
+        letter_numbers: Array.from(g.letters),
+        known_entities: knownEntities,
         case_ids: Array.from(g.cases),
+        inst_ids: Array.from(g.insts),
         accounts: g.accounts,
       };
     })
     .sort(
       (a, b) =>
+        b.known_entities.length - a.known_entities.length ||
         b.case_count - a.case_count ||
         b.account_count - a.account_count ||
         b.total_events - a.total_events
     );
 
   // --- Assemble 3: Subscriber / Entity Clusters ---
-  const entMap = new Map<
-    string,
-    {
-      cluster_key: string;
-      display_name: string;
-      user_ids: Set<string>;
-      phones: Set<string>;
-      emails: Set<string>;
-      addresses: Set<string>;
-      access_ips: Set<string>;
-      letters: Set<string>;
-      cases: Set<string>;
-      insts: Set<string>;
-      accountNames: Set<string>;
-      event_count: number;
-      accounts: EntityClusterItem["accounts"];
-    }
-  >();
-
-  for (const r of entityRowsRes[0]) {
-    const name = String(r.entity_name || "").trim();
-    const uid = String(r.entity_user_id || "").trim();
-    const phone = String(r.entity_phone || "").replace(/[\s-]+/g, "");
-    const accessIp = String(r.access_ip || "").trim();
-
-    // Cluster primarily by Citizen/Passport/User ID, else normalized phone, else normalized full name, else access_ip
-    const cKey = uid
-      ? `uid:${uid.toLowerCase()}`
-      : phone && phone.length >= 8
-      ? `tel:${phone}`
-      : name
-      ? `name:${name.toLowerCase().replace(/\s+/g, " ")}`
-      : `aip:${accessIp}`;
-
-    let g = entMap.get(cKey);
-    if (!g) {
-      g = {
-        cluster_key: cKey,
-        display_name: name || (phone ? `เบอร์โทร ${r.entity_phone}` : uid || `Access IP ${accessIp}`),
-        user_ids: new Set(),
-        phones: new Set(),
-        emails: new Set(),
-        addresses: new Set(),
-        access_ips: new Set(),
-        letters: new Set(),
-        cases: new Set(),
-        insts: new Set(),
-        accountNames: new Set(),
-        event_count: 0,
-        accounts: [],
-      };
-      entMap.set(cKey, g);
-    }
-    if (name && name.length > g.display_name.length) g.display_name = name;
-    if (uid) g.user_ids.add(uid);
-    if (r.entity_phone) g.phones.add(String(r.entity_phone));
-    if (r.entity_email) g.emails.add(String(r.entity_email));
-    if (r.entity_address) g.addresses.add(String(r.entity_address));
-    if (accessIp) g.access_ips.add(accessIp);
-    if (r.letter_number) g.letters.add(String(r.letter_number));
-
-    const tpos = splitTokens(r.tpo_code);
-    const insts = splitTokens(r.inst_id);
-    tpos.forEach((t) => g!.cases.add(t));
-    insts.forEach((ins) => g!.insts.add(ins));
-    if (r.account_name) g.accountNames.add(String(r.account_name));
-    g.event_count += 1;
-
-    if (g.accounts.length < 25) {
-      g.accounts.push({
-        account_name: String(r.account_name || ""),
-        platform: String(r.platform || ""),
-        tpo_code: tpos.join(" / "),
-        inst_id: insts.join(" / "),
-        ip: String(r.ip || ""),
-        network: String(r.network || ""),
-        local_time: String(r.local_time || ""),
-        letter_number: String(r.letter_number || ""),
-      });
-    }
-  }
-
   const entities: EntityClusterItem[] = Array.from(entMap.values())
-    .map((g) => ({
-      cluster_key: g.cluster_key,
-      display_name: g.display_name,
-      user_ids: Array.from(g.user_ids),
-      phones: Array.from(g.phones),
-      emails: Array.from(g.emails),
-      addresses: Array.from(g.addresses),
-      access_ips: Array.from(g.access_ips),
-      letter_numbers: Array.from(g.letters),
-      account_count: g.accountNames.size,
-      case_count: g.cases.size > 0 ? g.cases.size : g.insts.size,
-      event_count: g.event_count,
-      case_ids: Array.from(g.cases),
-      inst_ids: Array.from(g.insts),
-      accounts: g.accounts,
-    }))
+    .map((g) => {
+      const accessList = Array.from(g.access_ips);
+      return {
+        cluster_key: g.cluster_key,
+        display_name: g.display_name,
+        user_ids: Array.from(g.user_ids),
+        phones: Array.from(g.phones),
+        emails: Array.from(g.emails),
+        addresses: Array.from(g.addresses),
+        access_ips: accessList,
+        access_ip_details: accessList.map(
+          (ip) => accessIpMap.get(ip) || { ip, isp: "ไม่ทราบผู้ให้บริการ", country: "ไม่ทราบประเทศ" }
+        ),
+        letter_numbers: Array.from(g.letters),
+        account_count: g.accountNames.size,
+        case_count: g.cases.size > 0 ? g.cases.size : g.insts.size,
+        event_count: g.event_count,
+        case_ids: Array.from(g.cases),
+        inst_ids: Array.from(g.insts),
+        accounts: g.accounts,
+      };
+    })
     .sort(
       (a, b) =>
         b.case_count - a.case_count ||

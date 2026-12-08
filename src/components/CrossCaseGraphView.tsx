@@ -2,7 +2,6 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Network,
   Search,
   RefreshCw,
   Download,
@@ -16,7 +15,9 @@ import {
   ChevronRight,
 } from "lucide-react";
 import type {
+  AccessIpInfo,
   EntityClusterItem,
+  KnownEntityDetail,
   SharedIpClusterItem,
   SharedIpv6SubnetItem,
 } from "@/app/api/intelligence/cross-case/route";
@@ -44,6 +45,98 @@ function fmt(n?: number | null): string {
 function csvEscape(v: unknown): string {
   const s = String(v ?? "");
   return `"${s.replace(/"/g, '""')}"`;
+}
+
+function formatAccessIpText(a: AccessIpInfo): string {
+  return `${a.ip} (${a.isp}, ${a.country})`;
+}
+
+function formatKnownEntitiesCsv(entities: KnownEntityDetail[]): string {
+  if (!entities.length) return "";
+  return entities
+    .map((e) => {
+      const parts = [e.display_name];
+      if (e.user_ids.length) parts.push(`ID: ${e.user_ids.join("/")}`);
+      if (e.phones.length) parts.push(`Tel: ${e.phones.join("/")}`);
+      if (e.addresses.length) parts.push(`Addr: ${e.addresses.join("/")}`);
+      if (e.access_ips.length) {
+        parts.push(`Access IP: ${e.access_ips.map(formatAccessIpText).join(" / ")}`);
+      }
+      return parts.join(" | ");
+    })
+    .join(" ; ");
+}
+
+function KnownEntitiesCell({
+  entities,
+  requestedEvents,
+  letterNumbers,
+}: {
+  entities: KnownEntityDetail[];
+  requestedEvents: number;
+  letterNumbers: string[];
+}) {
+  if (!entities.length) {
+    if (requestedEvents > 0) {
+      return (
+        <span className="text-sky-300">
+          ออกหมายแล้ว ({letterNumbers.join(", ") || "รอดำเนินการ"})
+        </span>
+      );
+    }
+    return <span className="text-slate-400">ยังไม่ขอข้อมูล</span>;
+  }
+
+  return (
+    <div className="space-y-1.5 whitespace-normal min-w-[270px] max-w-[380px]">
+      {entities.map((ent) => (
+        <div
+          key={ent.cluster_key}
+          className="rounded-lg bg-emerald-950/70 border border-emerald-400/50 px-2.5 py-1.5 space-y-0.5 text-[11px]"
+        >
+          <div className="font-extrabold text-emerald-200 flex items-center gap-1">
+            <span>✅ {ent.display_name}</span>
+          </div>
+          {ent.user_ids.length > 0 && (
+            <div className="font-mono text-emerald-300/90">
+              เลขบัตร/ID: {ent.user_ids.join(" , ")}
+            </div>
+          )}
+          {ent.phones.length > 0 && (
+            <div className="font-mono font-bold text-[#ffd000] flex items-center gap-1">
+              <Phone className="w-3 h-3 shrink-0" />
+              <span>{ent.phones.join(" , ")}</span>
+            </div>
+          )}
+          {ent.emails.length > 0 && (
+            <div className="font-mono text-sky-200 break-all">
+              อีเมล: {ent.emails.join(" , ")}
+            </div>
+          )}
+          {ent.addresses.length > 0 && (
+            <div className="text-slate-200 flex items-start gap-1 leading-snug">
+              <MapPin className="w-3 h-3 text-rose-300 shrink-0 mt-0.5" />
+              <span>{ent.addresses.join(" | ")}</span>
+            </div>
+          )}
+          {ent.access_ips.length > 0 && (
+            <div className="font-mono text-violet-200 pt-0.5 leading-snug">
+              <span className="text-violet-300 font-semibold">Access IP ชั้นที่ 2: </span>
+              {ent.access_ips.map((a, idx) => (
+                <span key={a.ip}>
+                  {idx > 0 ? " , " : ""}
+                  <span className="text-white font-bold">{a.ip}</span>{" "}
+                  <span className="text-violet-300">
+                    ({a.isp}, {a.country})
+                  </span>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
 }
 
 export default function CrossCaseGraphView({
@@ -90,6 +183,18 @@ export default function CrossCaseGraphView({
     loadGraph(false);
   }, [loadGraph]);
 
+  const entityMatchesSearch = (ent: KnownEntityDetail, q: string) =>
+    ent.display_name.toLowerCase().includes(q) ||
+    ent.user_ids.some((u) => u.toLowerCase().includes(q)) ||
+    ent.phones.some((p) => p.toLowerCase().includes(q)) ||
+    ent.addresses.some((a) => a.toLowerCase().includes(q)) ||
+    ent.access_ips.some(
+      (a) =>
+        a.ip.toLowerCase().includes(q) ||
+        a.isp.toLowerCase().includes(q) ||
+        a.country.toLowerCase().includes(q)
+    );
+
   const filteredIps = useMemo(() => {
     const q = search.trim().toLowerCase();
     return sharedIps.filter((item) => {
@@ -101,6 +206,7 @@ export default function CrossCaseGraphView({
           item.isp_normalized.toLowerCase().includes(q) ||
           item.network.toLowerCase().includes(q) ||
           item.known_entity_names.some((n) => n.toLowerCase().includes(q)) ||
+          item.known_entities.some((e) => entityMatchesSearch(e, q)) ||
           item.case_ids.some((c) => c.toLowerCase().includes(q)) ||
           item.inst_ids.some((ins) => ins.toLowerCase().includes(q)) ||
           item.accounts.some((a) => a.account_name.toLowerCase().includes(q));
@@ -120,6 +226,7 @@ export default function CrossCaseGraphView({
           item.subnet_prefix.toLowerCase().includes(q) ||
           item.sample_ip.toLowerCase().includes(q) ||
           item.isp_normalized.toLowerCase().includes(q) ||
+          item.known_entities.some((e) => entityMatchesSearch(e, q)) ||
           item.case_ids.some((c) => c.toLowerCase().includes(q)) ||
           item.accounts.some((a) => a.account_name.toLowerCase().includes(q));
         if (!hit) return false;
@@ -138,7 +245,12 @@ export default function CrossCaseGraphView({
           item.user_ids.some((u) => u.toLowerCase().includes(q)) ||
           item.phones.some((p) => p.toLowerCase().includes(q)) ||
           item.addresses.some((a) => a.toLowerCase().includes(q)) ||
-          item.access_ips.some((ip) => ip.toLowerCase().includes(q)) ||
+          item.access_ip_details.some(
+            (a) =>
+              a.ip.toLowerCase().includes(q) ||
+              a.isp.toLowerCase().includes(q) ||
+              a.country.toLowerCase().includes(q)
+          ) ||
           item.case_ids.some((c) => c.toLowerCase().includes(q)) ||
           item.accounts.some((a) => a.account_name.toLowerCase().includes(q));
         if (!hit) return false;
@@ -154,7 +266,7 @@ export default function CrossCaseGraphView({
         "เลขบัตร / User ID",
         "เบอร์โทรศัพท์",
         "ที่อยู่",
-        "Access IP",
+        "Access IP ชั้นที่ 2 (ผู้ให้บริการ, ประเทศ)",
         "จำนวนคดีที่พบ",
         "จำนวนเพจ/บัญชีที่พบ",
         "เลข Case ID ที่เกี่ยวข้อง",
@@ -165,7 +277,7 @@ export default function CrossCaseGraphView({
         e.user_ids.join(" / "),
         e.phones.join(" / "),
         e.addresses.join(" | "),
-        e.access_ips.join(" / "),
+        e.access_ip_details.map(formatAccessIpText).join(" / "),
         e.case_count,
         e.account_count,
         e.case_ids.join(" / "),
@@ -185,6 +297,7 @@ export default function CrossCaseGraphView({
         "จำนวนบัญชีที่เชื่อมโยง",
         "จำนวน Case ID",
         "เลข Case ID ทั้งหมด",
+        "ข้อมูลตัวตนผู้จดทะเบียนที่ทราบแล้ว",
         "รายชื่อเพจ / บัญชีที่เชื่อมโยง",
       ];
       const rows = filteredSubnets.map((s) => [
@@ -195,6 +308,7 @@ export default function CrossCaseGraphView({
         s.account_count,
         s.case_count,
         s.case_ids.join(" / "),
+        formatKnownEntitiesCsv(s.known_entities),
         s.accounts.map((a) => `${a.account_name} (${a.event_count} IP)`).join(" ; "),
       ]);
       const csv = "\ufeff" + [headers, ...rows].map((r) => r.map(csvEscape).join(",")).join("\r\n");
@@ -209,7 +323,7 @@ export default function CrossCaseGraphView({
       "จำนวนเพจ/บัญชีที่เชื่อมโยง",
       "จำนวน Case ID",
       "รวมเหตุการณ์ IP",
-      "ชื่อผู้จดทะเบียนที่ทราบแล้ว",
+      "ข้อมูลตัวตนผู้จดทะเบียนที่ทราบแล้ว",
       "เลข Case ID ทั้งหมด",
       "รายชื่อเพจ / บัญชีทั้งหมด",
     ];
@@ -220,7 +334,7 @@ export default function CrossCaseGraphView({
       i.account_count,
       i.case_count,
       i.total_events,
-      i.known_entity_names.join(" / "),
+      formatKnownEntitiesCsv(i.known_entities) || i.known_entity_names.join(" / "),
       i.case_ids.join(" / "),
       i.accounts.map((a) => `${a.account_name} (${a.event_count} IP)`).join(" ; "),
     ]);
@@ -503,16 +617,12 @@ export default function CrossCaseGraphView({
                             onOpen={onOpenCaseDossier}
                           />
                         </td>
-                        <td className="px-3 py-2.5 max-w-[220px] truncate">
-                          {item.known_entity_names.length > 0 ? (
-                            <span className="px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-400/50 font-bold">
-                              ✅ {item.known_entity_names.join(" / ")}
-                            </span>
-                          ) : item.requested_events > 0 ? (
-                            <span className="text-sky-300">ออกหมายแล้ว ({item.letter_numbers.join(", ")})</span>
-                          ) : (
-                            <span className="text-slate-400">ยังไม่ขอข้อมูล</span>
-                          )}
+                        <td className="px-3 py-2.5 align-top">
+                          <KnownEntitiesCell
+                            entities={item.known_entities}
+                            requestedEvents={item.requested_events}
+                            letterNumbers={item.letter_numbers}
+                          />
                         </td>
                         <td className="px-3 py-2.5 text-center">
                           <div className="inline-flex items-center gap-1.5">
@@ -597,6 +707,7 @@ export default function CrossCaseGraphView({
                   <th className="px-3 py-3 text-center">IP หมุนเวียน</th>
                   <th className="px-3 py-3 text-center">เชื่อมกี่บัญชี</th>
                   <th className="px-3 py-3">เลข Case ID ที่เชื่อมโยง</th>
+                  <th className="px-3 py-3">ผู้จดทะเบียนที่ทราบแล้ว</th>
                   <th className="px-3 py-3 text-center">ดูบัญชีในวง /64 นี้</th>
                 </tr>
               </thead>
@@ -629,7 +740,17 @@ export default function CrossCaseGraphView({
                           </span>
                         </td>
                         <td className="px-3 py-2.5 max-w-[260px] truncate">
-                          <CaseIdLinks value={sub.case_ids.join(" / ")} onOpen={onOpenCaseDossier} />
+                          <CaseIdLinks
+                            value={(sub.case_ids.length ? sub.case_ids : sub.inst_ids).join(" / ")}
+                            onOpen={onOpenCaseDossier}
+                          />
+                        </td>
+                        <td className="px-3 py-2.5 align-top">
+                          <KnownEntitiesCell
+                            entities={sub.known_entities}
+                            requestedEvents={sub.requested_events}
+                            letterNumbers={sub.letter_numbers}
+                          />
                         </td>
                         <td className="px-3 py-2.5 text-center">
                           <button
@@ -649,7 +770,7 @@ export default function CrossCaseGraphView({
                       </tr>
                       {isOpen && (
                         <tr className="bg-[#05112b]">
-                          <td colSpan={7} className="px-5 py-3 border-l-4 border-l-sky-400">
+                          <td colSpan={8} className="px-5 py-3 border-l-4 border-l-sky-400">
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                               {sub.accounts.map((acc, aIdx) => (
                                 <div
@@ -680,7 +801,7 @@ export default function CrossCaseGraphView({
                 })}
                 {filteredSubnets.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="py-12 text-center text-blue-300">
+                    <td colSpan={8} className="py-12 text-center text-blue-300">
                       ไม่พบวง IPv6 /64 ร่วมตามเงื่อนไขที่เลือก
                     </td>
                   </tr>
@@ -741,9 +862,18 @@ export default function CrossCaseGraphView({
                         <span>{ent.addresses.join(" | ")}</span>
                       </div>
                     )}
-                    {ent.access_ips.length > 0 && (
-                      <div className="font-mono text-violet-300">
-                        Access IP ชั้นที่ 2: {ent.access_ips.join(" , ")}
+                    {ent.access_ip_details.length > 0 && (
+                      <div className="font-mono text-violet-200">
+                        <span className="text-violet-300 font-semibold">Access IP ชั้นที่ 2: </span>
+                        {ent.access_ip_details.map((a, idx) => (
+                          <span key={a.ip}>
+                            {idx > 0 ? " , " : ""}
+                            <span className="text-white font-bold">{a.ip}</span>{" "}
+                            <span className="text-violet-300">
+                              ({a.isp}, {a.country})
+                            </span>
+                          </span>
+                        ))}
                       </div>
                     )}
                   </div>

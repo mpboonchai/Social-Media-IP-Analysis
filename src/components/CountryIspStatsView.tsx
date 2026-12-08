@@ -239,11 +239,14 @@ function ThForeignDonut({
 export default function CountryIspStatsView({ filterQuery }: { filterQuery: string }) {
   const [stats, setStats] = useState<AnalyticsPayload | null>(null);
   const [loading, setLoading] = useState(false);
+  const [uniqueIpOnly, setUniqueIpOnly] = useState(false);
 
   async function loadStats() {
     setLoading(true);
     try {
-      const res = await fetch(`/api/analytics?${filterQuery}`, { cache: "no-store" });
+      const qs = new URLSearchParams(filterQuery);
+      if (uniqueIpOnly) qs.set("unique_ip_only", "true");
+      const res = await fetch(`/api/analytics?${qs.toString()}`, { cache: "no-store" });
       if (res.ok) {
         setStats(await res.json());
       }
@@ -255,10 +258,13 @@ export default function CountryIspStatsView({ filterQuery }: { filterQuery: stri
   useEffect(() => {
     loadStats();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterQuery]);
+  }, [filterQuery, uniqueIpOnly]);
 
   const s = stats?.summary;
   const dateRangeLabel = buildReferenceDateLabel(stats?.date_range);
+  const ipMetricBadge = uniqueIpOnly ? "UNIQUE IP" : "IP EVENT";
+  const ipMetricUnit = uniqueIpOnly ? "IP" : "events";
+  const ipMetricTitle = uniqueIpOnly ? "IP ไม่ซ้ำ" : "IP EVENT";
 
   return (
     <div className="space-y-4">
@@ -268,7 +274,7 @@ export default function CountryIspStatsView({ filterQuery }: { filterQuery: stri
             COUNTRY & ISP INTELLIGENCE (TOP 10)
           </p>
           <h2 className="text-sm sm:text-base font-bold text-white flex flex-wrap items-center gap-2">
-            <span>สถิติประเทศและเครือข่าย ISP 10 อันดับแรก — แยกตามจำนวน IP Event และ Case ID</span>
+            <span>สถิติประเทศและเครือข่าย ISP 10 อันดับแรก — แยกตามจำนวน {ipMetricTitle} และ Case ID</span>
             {dateRangeLabel && (
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#05112b] border border-[#ffd000]/50 text-xs font-bold text-[#ffd000]">
                 <Calendar className="w-3.5 h-3.5" /> {dateRangeLabel}
@@ -279,13 +285,31 @@ export default function CountryIspStatsView({ filterQuery }: { filterQuery: stri
             * ระบบแยกรหัส Case ID ที่คั่นด้วย / (เช่น L69081110077 / L69081110063 นับเป็น 2 เคส) · รวมชื่อเครือข่ายเดียวกัน (เช่น ReadyIDC) และแยก AIS Mobile vs AIS Fibre ออกจากกันชัดเจน
           </p>
         </div>
-        <button
-          type="button"
-          onClick={loadStats}
-          className="px-3 py-1.5 rounded-lg bg-[#0f2454] hover:bg-[#163475] border border-[#244894] text-xs text-[#ffd000] flex items-center gap-1.5"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} /> คำนวณใหม่
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <label
+            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer transition ${
+              uniqueIpOnly
+                ? "bg-sky-900/70 border-sky-400 text-sky-200 ring-1 ring-sky-400/60"
+                : "bg-[#05112b] border-[#244894] text-blue-200 hover:border-sky-400/60"
+            }`}
+            title="ติ๊กเพื่อคำนวณสถิติโดยนับเฉพาะ IP Address ที่ไม่ซ้ำกัน (ตัด IP ที่ใช้งานซ้ำออก)"
+          >
+            <input
+              type="checkbox"
+              checked={uniqueIpOnly}
+              onChange={(e) => setUniqueIpOnly(e.target.checked)}
+              className="accent-sky-400 cursor-pointer"
+            />
+            <span>เฉพาะ IP Address ไม่ซ้ำ (Unique IP)</span>
+          </label>
+          <button
+            type="button"
+            onClick={loadStats}
+            className="px-3 py-1.5 rounded-lg bg-[#0f2454] hover:bg-[#163475] border border-[#244894] text-xs text-[#ffd000] flex items-center gap-1.5"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} /> คำนวณใหม่
+          </button>
+        </div>
       </div>
 
       {loading && !stats ? (
@@ -294,30 +318,30 @@ export default function CountryIspStatsView({ filterQuery }: { filterQuery: stri
         </div>
       ) : (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-          {/* Panel 1: Country by IP Event */}
+          {/* Panel 1: Country by IP Event / Unique IP */}
           <div className="rounded-xl bg-[#0a1d45] border border-[#1d3a78] overflow-hidden">
             <div className="bg-gradient-to-r from-[#0e2a66] to-[#173d8f] px-4 py-2.5 flex items-center justify-between border-b border-[#ffd000]/40">
-              <span className="font-bold text-white text-sm">ประเทศ 10 อันดับแรก — IP EVENT</span>
+              <span className="font-bold text-white text-sm">ประเทศ 10 อันดับแรก — {ipMetricTitle}</span>
               <span className="px-2.5 py-0.5 rounded bg-[#05112b] text-[#ffd000] font-bold text-xs">
-                IP EVENT
+                {ipMetricBadge}
               </span>
             </div>
             <div className="p-4 flex flex-col sm:flex-row items-center gap-4">
               <div className="flex-1 w-full min-w-0">
                 <VerticalBarChart
                   items={stats?.country_by_events || []}
-                  unit="events"
+                  unit={ipMetricUnit}
                   dateRangeLabel={dateRangeLabel}
                 />
               </div>
               <ThForeignDonut
                 total={s?.total_events || 0}
-                subtitle="IP event"
+                subtitle={ipMetricBadge}
                 thVal={s?.th_events || 0}
                 thPct={s?.th_events_pct || 0}
                 foreignVal={s?.foreign_events || 0}
                 foreignPct={s?.foreign_events_pct || 0}
-                unit="events"
+                unit={ipMetricUnit}
               />
             </div>
           </div>
@@ -350,18 +374,18 @@ export default function CountryIspStatsView({ filterQuery }: { filterQuery: stri
             </div>
           </div>
 
-          {/* Panel 3: Top 10 Normalized ISP by IP Event */}
+          {/* Panel 3: Top 10 Normalized ISP by IP Event / Unique IP */}
           <div className="rounded-xl bg-[#0a1d45] border border-[#1d3a78] overflow-hidden">
             <div className="bg-gradient-to-r from-[#0e2a66] to-[#173d8f] px-4 py-2.5 flex items-center justify-between border-b border-[#ffd000]/40">
-              <span className="font-bold text-white text-sm">ผู้ให้บริการเครือข่าย (ISP) 10 อันดับแรก — IP EVENT</span>
+              <span className="font-bold text-white text-sm">ผู้ให้บริการเครือข่าย (ISP) 10 อันดับแรก — {ipMetricTitle}</span>
               <span className="px-2.5 py-0.5 rounded bg-[#05112b] text-[#ffd000] font-bold text-xs">
-                IP EVENT
+                {ipMetricBadge}
               </span>
             </div>
             <div className="p-4">
               <VerticalBarChart
                 items={stats?.isp_by_events || []}
-                unit="events"
+                unit={ipMetricUnit}
                 dateRangeLabel={dateRangeLabel}
               />
             </div>

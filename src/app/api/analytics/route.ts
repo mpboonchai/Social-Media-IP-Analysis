@@ -26,6 +26,7 @@ export async function GET(req: NextRequest) {
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
 
   const sp = req.nextUrl.searchParams;
+  const uniqueIpOnly = sp.get("unique_ip_only") === "true";
   const cacheKey = sp.toString();
   const cacheMap = getAnalyticsCache();
   const hit = cacheMap.get(cacheKey);
@@ -43,9 +44,13 @@ export async function GET(req: NextRequest) {
     ${needsTracking ? "LEFT JOIN ip_request_tracking t ON t.ip_event_id = e.id" : ""}
   `;
 
+  const countExpr = uniqueIpOnly
+    ? "COUNT(DISTINCT CASE WHEN e.no_ip_data = 0 THEN e.ip_bin END)"
+    : "COUNT(*)";
+
   const pool = getPool();
 
-  // 1. Pre-aggregate by rdap_network_id for IP Events (fast!)
+  // 1. Pre-aggregate by rdap_network_id for IP Events (or Unique IPs)
   // 2. Pre-aggregate distinct (rdap_network_id, tpo_code) for Case IDs (fast!)
   // 3. Fetch actual min/max date bounds for the filtered dataset
   const [evAggRes, caseAggRes, dateRangeRes] = await Promise.all([
@@ -56,7 +61,7 @@ export async function GET(req: NextRequest) {
          COALESCE(r.owner_name, '') AS owner_name,
          agg.cnt
        FROM (
-         SELECT e.rdap_network_id, COUNT(*) AS cnt
+         SELECT e.rdap_network_id, ${countExpr} AS cnt
          ${filterFrom} ${whereSql}
          GROUP BY e.rdap_network_id
        ) agg

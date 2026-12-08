@@ -55,9 +55,11 @@ export default function ExpiryUrgencyView({
   const [caseSummaries, setCaseSummaries] = useState<ExpiryCaseSummaryItem[]>([]);
   const [events, setEvents] = useState<ExpiryUrgencyEventItem[]>([]);
 
-  // Filter controls
-  const [warnDays20, setWarnDays20] = useState<number>(10);
-  const [warnDays90, setWarnDays90] = useState<number>(15);
+  // Filter controls:
+  // - TRUE/DTAC (20d): alert immediately by default (warnDays20 = 20)
+  // - Other ISPs (90d): alert in the last 30 days before 90-day expiry (age >= 60d, warnDays90 = 30)
+  const [warnDays20, setWarnDays20] = useState<number>(20);
+  const [warnDays90, setWarnDays90] = useState<number>(30);
   const [caseWindowOnly, setCaseWindowOnly] = useState<boolean>(true);
   const [thaiOnly, setThaiOnly] = useState<boolean>(true);
   const [scammerOnly, setScammerOnly] = useState<boolean>(false);
@@ -191,13 +193,15 @@ export default function ExpiryUrgencyView({
           }`}
         >
           <div className="text-[11px] text-sky-300 font-bold">
-            📱 TRUE/DTAC มือถือ (ครบ 20 วัน)
+            📱 TRUE/DTAC (กรอบ 20 วัน — เตือนทันที)
           </div>
           <div className="text-2xl font-extrabold text-sky-300 font-mono mt-1">
             {fmt(kpis?.truedtac_20d_events)}
           </div>
-          <div className="text-[11px] text-blue-200/80 mt-0.5">
-            เหลือเวลาไม่เกิน {warnDays20} วัน
+          <div className="text-[11px] text-sky-200/90 mt-0.5">
+            {warnDays20 >= 20
+              ? "แจ้งเตือนไว้เลยทุกเคสที่ยังไม่เกิน 20 วัน"
+              : `เหลือเวลาไม่เกิน ${warnDays20} วัน`}
           </div>
         </button>
 
@@ -211,13 +215,15 @@ export default function ExpiryUrgencyView({
           }`}
         >
           <div className="text-[11px] text-amber-300 font-bold">
-            🏠 AIS / เน็ตบ้าน / IDC (ครบ 90 วัน)
+            🏠 AIS / เน็ตบ้าน / IDC (กรอบ 90 วัน)
           </div>
           <div className="text-2xl font-extrabold text-amber-300 font-mono mt-1">
             {fmt(kpis?.standard_90d_events)}
           </div>
-          <div className="text-[11px] text-blue-200/80 mt-0.5">
-            เหลือเวลาไม่เกิน {warnDays90} วัน
+          <div className="text-[11px] text-amber-200/90 mt-0.5">
+            {warnDays90 === 30
+              ? "30 วันสุดท้าย ก่อนครบกำหนด 90 วัน (ผ่านไป ≥ 60 วัน)"
+              : `${warnDays90} วันสุดท้าย ก่อนครบกำหนด 90 วัน`}
           </div>
         </button>
 
@@ -230,7 +236,7 @@ export default function ExpiryUrgencyView({
               : "border-[#1d3a78] hover:border-blue-400"
           }`}
         >
-          <div className="text-[11px] text-blue-300">รวมรายการใกล้หมดอายุ</div>
+          <div className="text-[11px] text-blue-300">รวมรายการที่ต้องรีบออกหมาย</div>
           <div className="text-2xl font-extrabold text-white font-mono mt-1">
             {fmt(kpis?.total_urgent_events)}
           </div>
@@ -240,7 +246,7 @@ export default function ExpiryUrgencyView({
         </button>
 
         <div className="col-span-2 sm:col-span-1 rounded-xl bg-[#0a1d45] border border-emerald-500/40 p-3.5">
-          <div className="text-[11px] text-emerald-300">จำนวนคดีที่เสี่ยงหลุดกรอบ</div>
+          <div className="text-[11px] text-emerald-300">จำนวนคดีที่อยู่ในข่ายแจ้งเตือน</div>
           <div className="text-2xl font-extrabold text-emerald-300 font-mono mt-1">
             {fmt(kpis?.at_risk_cases)}{" "}
             <span className="text-xs font-normal">คดี</span>
@@ -254,36 +260,54 @@ export default function ExpiryUrgencyView({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <label className="inline-flex items-center gap-1.5 text-sky-200 font-semibold">
-              <span>เตือน TRUE/DTAC (20 วัน) ล่วงหน้า:</span>
+              <span>เกณฑ์ TRUE/DTAC (20 วัน):</span>
               <select
                 value={warnDays20}
                 onChange={(e) => setWarnDays20(Number(e.target.value))}
                 className="px-2 py-1 rounded-lg bg-[#05112b] border border-sky-400/50 text-[#ffd000] font-bold"
               >
-                <option value={5}>≤ 5 วัน</option>
-                <option value={7}>≤ 7 วัน</option>
-                <option value={10}>≤ 10 วัน</option>
-                <option value={15}>≤ 15 วัน</option>
-                <option value={20}>ทั้งหมดใน 20 วัน</option>
+                <option value={20}>แจ้งเตือนไว้เลยทันที (≤ 20 วัน)</option>
+                <option value={15}>15 วันสุดท้าย ก่อนครบ 20 วัน</option>
+                <option value={10}>10 วันสุดท้าย ก่อนครบ 20 วัน</option>
+                <option value={7}>7 วันสุดท้าย ก่อนครบ 20 วัน</option>
+                <option value={5}>5 วันสุดท้าย ก่อนครบ 20 วัน</option>
               </select>
             </label>
 
             <label className="inline-flex items-center gap-1.5 text-amber-200 font-semibold">
-              <span>เตือน ISP อื่น (90 วัน) ล่วงหน้า:</span>
+              <span>เกณฑ์ ISP อื่น (ครบ 90 วัน):</span>
               <select
                 value={warnDays90}
                 onChange={(e) => setWarnDays90(Number(e.target.value))}
                 className="px-2 py-1 rounded-lg bg-[#05112b] border border-amber-400/50 text-[#ffd000] font-bold"
               >
-                <option value={7}>≤ 7 วัน</option>
-                <option value={15}>≤ 15 วัน</option>
-                <option value={21}>≤ 21 วัน</option>
-                <option value={30}>≤ 30 วัน</option>
+                <option value={30}>30 วันสุดท้าย ก่อนครบกำหนด 90 วัน (ผ่านไป ≥ 60 วัน)</option>
+                <option value={21}>21 วันสุดท้าย ก่อนครบกำหนด 90 วัน</option>
+                <option value={15}>15 วันสุดท้าย ก่อนครบกำหนด 90 วัน</option>
+                <option value={7}>7 วันสุดท้าย ก่อนครบกำหนด 90 วัน</option>
+                <option value={45}>45 วันสุดท้าย ก่อนครบกำหนด 90 วัน</option>
+                <option value={60}>60 วันสุดท้าย ก่อนครบกำหนด 90 วัน</option>
+                <option value={90}>แจ้งเตือนทันทีทุกเคส (≤ 90 วัน)</option>
               </select>
             </label>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {isAdmin && visibleEvents.some((e) => e.retention_policy === "20D_TRUEDTAC") && (
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedKeys(
+                    visibleEvents
+                      .filter((e) => e.retention_policy === "20D_TRUEDTAC")
+                      .map((e) => e.record_key)
+                  )
+                }
+                className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold flex items-center gap-1.5 shadow"
+              >
+                📱 เลือก TRUE/DTAC ทั้งหมด
+              </button>
+            )}
             {isAdmin && visibleEvents.length > 0 && (
               <button
                 type="button"

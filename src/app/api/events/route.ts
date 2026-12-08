@@ -101,8 +101,8 @@ export async function GET(req: NextRequest) {
     needsRdapJoin = true;
   }
   if (network) {
-    where.push(`r.network_name = ?`);
-    params.push(network);
+    where.push(`(r.isp_group = ? OR r.network_name = ?)`);
+    params.push(network, network);
     needsRdapJoin = true;
   }
   if (ipCategory || colIpCategory.length) {
@@ -458,7 +458,7 @@ export async function GET(req: NextRequest) {
 
   const rdapAggPromise = pool.query<mysql.RowDataPacket[]>(
     `SELECT
-       COALESCE(NULLIF(r.network_name, ''), 'ไม่ระบุ') AS network_name,
+       COALESCE(NULLIF(r.isp_group, ''), NULLIF(r.network_name, ''), 'ไม่ระบุ') AS isp_group,
        COALESCE(NULLIF(r.country, ''), 'ไม่ระบุ') AS country,
        COALESCE(r.network_category, '') AS network_category,
        agg.cnt
@@ -488,7 +488,7 @@ export async function GET(req: NextRequest) {
   };
   for (const row of rdapRows) {
     const cnt = Number(row.cnt || 0);
-    const netLabel = String(row.network_name || "ไม่ระบุ");
+    const netLabel = String(row.isp_group || "ไม่ระบุ");
     const cLabel = String(row.country || "ไม่ระบุ");
     const cat = String(row.network_category || "").toUpperCase();
     netMap.set(netLabel, (netMap.get(netLabel) || 0) + cnt);

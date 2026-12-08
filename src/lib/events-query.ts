@@ -97,8 +97,8 @@ export function buildEventWhereClause(filters: EventFilterParams): { whereSql: s
     params.push(filters.country);
   }
   if (filters.network) {
-    where.push(`r.network_name = ?`);
-    params.push(filters.network);
+    where.push(`(r.isp_group = ? OR r.network_name = ?)`);
+    params.push(filters.network, filters.network);
   }
   if (filters.ip_category) {
     const catCond = buildIpCategorySqlCondition(filters.ip_category);

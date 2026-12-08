@@ -47,11 +47,14 @@ export function normalizeIspName(networkName?: string | null, ownerName?: string
     return "Zenlayer";
   }
 
-  // 7. NT / TOT / CAT
+  // 7. NT / TOT / CAT (separate IDC vs Broadband)
+  if (/cat-idc/i.test(combined)) {
+    return "NT / CAT IDC";
+  }
   if (/totnet|tot-net|tot\s+public|irt-tot/i.test(combined)) {
     return "NT / TOT";
   }
-  if (/cat-idc|cat\s+telecom|cat-net|irt-ntpcl/i.test(combined)) {
+  if (/cat-bb|cat\s+broadband|cat-isp-net|cat\s+telecom|irt-ntpcl/i.test(combined)) {
     return "NT / CAT";
   }
 
@@ -60,7 +63,10 @@ export function normalizeIspName(networkName?: string | null, ownerName?: string
     return "DTAC TriNet";
   }
 
-  // 9. Major Global Cloud / VPN / Content providers
+  // 9. Major Thai / Regional ISPs & Global Cloud / VPN / Content providers
+  if (/\buih\b|united\s+information\s+highway/i.test(combined)) return "UIH";
+  if (/bangmod/i.test(combined)) return "Bangmod Enterprise";
+  if (/unitel-la|irt-unitel-la/i.test(combined)) return "Unitel (Laos)";
   if (/cloudflare/i.test(combined)) return "Cloudflare";
   if (/google/i.test(combined)) return "Google";
   if (/amazon|aws/i.test(combined)) return "Amazon AWS";
@@ -68,7 +74,7 @@ export function normalizeIspName(networkName?: string | null, ownerName?: string
   if (/digitalocean/i.test(combined)) return "DigitalOcean";
   if (/cogent/i.test(combined)) return "Cogent Communications";
   if (/diamond\s+ip/i.test(combined)) return "Diamond IP Brokers";
-  if (/innovative\s+quality/i.test(combined)) return "Innovative Quality";
+  if (/innovative\s+quality|iqi-mm/i.test(combined)) return "Innovative Quality (IQI)";
   if (/singtel/i.test(combined)) return "Singtel";
   if (/mytel/i.test(combined)) return "Mytel (Myanmar)";
   if (/mpt[\s_-]|myanma\s+posts/i.test(combined)) return "MPT (Myanmar)";

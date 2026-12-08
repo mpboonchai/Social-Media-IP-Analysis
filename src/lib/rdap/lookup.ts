@@ -1,6 +1,7 @@
 import type mysql from "mysql2/promise";
 import { ipToBuffer, normalizeCountry } from "../ip-utils";
 import { classifyIpNetworkCategory } from "../ip-category";
+import { normalizeIspName } from "../isp-normalize";
 
 interface RdapEntity {
   vcardArray?: unknown[];
@@ -150,16 +151,18 @@ export async function lookupOrFetchRdap(
     const network = String(data.name || "").trim().slice(0, 255);
     const owner = extractOwnerFromEntities(data.entities);
     const networkCategory = classifyIpNetworkCategory(country, network, owner);
+    const ispGroup = normalizeIspName(network, owner).slice(0, 120);
 
     await pool.execute(
-      `INSERT INTO rdap_networks (ip_version, from_ip, to_ip, from_ip_bin, to_ip_bin, country, network_name, owner_name, ip_type, network_category)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?)
+      `INSERT INTO rdap_networks (ip_version, from_ip, to_ip, from_ip_bin, to_ip_bin, country, network_name, owner_name, ip_type, network_category, isp_group)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?)
        ON DUPLICATE KEY UPDATE
          country = IF(VALUES(country) <> '', VALUES(country), country),
          network_name = IF(VALUES(network_name) <> '', VALUES(network_name), network_name),
          owner_name = IF(VALUES(owner_name) <> '', VALUES(owner_name), owner_name),
-         network_category = IF(VALUES(network_category) <> '', VALUES(network_category), network_category)`,
-      [fromParsed.version, fromIp, toIp, fromParsed.buf, toParsed.buf, country, network, owner, networkCategory]
+         network_category = IF(VALUES(network_category) <> '', VALUES(network_category), network_category),
+         isp_group = IF(VALUES(isp_group) <> '', VALUES(isp_group), isp_group)`,
+      [fromParsed.version, fromIp, toIp, fromParsed.buf, toParsed.buf, country, network, owner, networkCategory, ispGroup]
     );
 
     const [inserted] = await pool.execute<mysql.RowDataPacket[]>(

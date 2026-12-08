@@ -44,30 +44,45 @@ export async function GET(req: NextRequest) {
     ${needsTracking ? "LEFT JOIN ip_request_tracking t ON t.ip_event_id = e.id" : ""}
   `;
 
-  const countExpr = uniqueIpOnly
-    ? "COUNT(DISTINCT CASE WHEN e.no_ip_data = 0 THEN e.ip_bin END)"
-    : "COUNT(*)";
+  const uniqueFilterFrom = `
+    FROM ip_events e
+    ${needsSa ? "JOIN social_accounts sa ON sa.id = e.account_id" : ""}
+    LEFT JOIN rdap_networks r ON r.id = e.rdap_network_id
+    ${needsTracking ? "LEFT JOIN ip_request_tracking t ON t.ip_event_id = e.id" : ""}
+  `;
 
-  const pool = getPool();
-
-  // 1. Pre-aggregate by rdap_network_id for IP Events (or Unique IPs)
-  // 2. Pre-aggregate distinct (rdap_network_id, tpo_code) for Case IDs (fast!)
-  // 3. Fetch actual min/max date bounds for the filtered dataset
-  const [evAggRes, caseAggRes, dateRangeRes, metaAggRes, sharedIpRes] = await Promise.all([
-    pool.query<mysql.RowDataPacket[]>(
-      `SELECT
+  const evAggSql = uniqueIpOnly
+    ? `SELECT country, network_name, owner_name, COUNT(*) AS cnt
+       FROM (
+         SELECT
+           e.ip_bin,
+           COALESCE(NULLIF(MAX(r.country), ''), 'ไม่ระบุ') AS country,
+           COALESCE(MAX(r.network_name), '') AS network_name,
+           COALESCE(MAX(r.owner_name), '') AS owner_name
+         ${uniqueFilterFrom}
+         ${whereSql ? `${whereSql} AND e.no_ip_data = 0` : `WHERE e.no_ip_data = 0`}
+         GROUP BY e.ip_bin
+       ) u
+       GROUP BY country, network_name, owner_name`
+    : `SELECT
          COALESCE(NULLIF(r.country, ''), 'ไม่ระบุ') AS country,
          COALESCE(r.network_name, '') AS network_name,
          COALESCE(r.owner_name, '') AS owner_name,
          agg.cnt
        FROM (
-         SELECT e.rdap_network_id, ${countExpr} AS cnt
+         SELECT e.rdap_network_id, COUNT(*) AS cnt
          ${filterFrom} ${whereSql}
          GROUP BY e.rdap_network_id
        ) agg
-       LEFT JOIN rdap_networks r ON r.id = agg.rdap_network_id`,
-      params
-    ),
+       LEFT JOIN rdap_networks r ON r.id = agg.rdap_network_id`;
+
+  const pool = getPool();
+
+  // 1. Pre-aggregate by rdap_network_id for IP Events (or deduplicated ip_bin for Unique IPs)
+  // 2. Pre-aggregate distinct (rdap_network_id, tpo_code) for Case IDs (fast!)
+  // 3. Fetch actual min/max date bounds for the filtered dataset
+  const [evAggRes, caseAggRes, dateRangeRes, metaAggRes, sharedIpRes] = await Promise.all([
+    pool.query<mysql.RowDataPacket[]>(evAggSql, params),
     pool.query<mysql.RowDataPacket[]>(
       `SELECT
          COALESCE(NULLIF(r.country, ''), 'ไม่ระบุ') AS country,

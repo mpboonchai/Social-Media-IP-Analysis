@@ -47,7 +47,8 @@ export async function GET(req: NextRequest) {
 
   // 1. Pre-aggregate by rdap_network_id for IP Events (fast!)
   // 2. Pre-aggregate distinct (rdap_network_id, tpo_code) for Case IDs (fast!)
-  const [evAggRes, caseAggRes] = await Promise.all([
+  // 3. Fetch actual min/max date bounds for the filtered dataset
+  const [evAggRes, caseAggRes, dateRangeRes] = await Promise.all([
     pool.query<mysql.RowDataPacket[]>(
       `SELECT
          COALESCE(NULLIF(r.country, ''), 'ไม่ระบุ') AS country,
@@ -76,10 +77,20 @@ export async function GET(req: NextRequest) {
        LEFT JOIN rdap_networks r ON r.id = agg.rdap_network_id`,
       params
     ),
+    pool.query<mysql.RowDataPacket[]>(
+      `SELECT
+         DATE_FORMAT(MIN(e.event_local), '%Y-%m-%d') AS min_event_date,
+         DATE_FORMAT(MAX(e.event_local), '%Y-%m-%d') AS max_event_date,
+         MIN(NULLIF(LEFT(e.reported_date, 10), '')) AS min_reported_date,
+         MAX(NULLIF(LEFT(e.reported_date, 10), '')) AS max_reported_date
+       ${filterFrom} ${whereSql}`,
+      params
+    ),
   ]);
 
   const evRows = evAggRes[0];
   const caseRows = caseAggRes[0];
+  const drRow = dateRangeRes[0]?.[0] || {};
 
   // Aggregate IP Events by Country & Normalized ISP
   const countryEventsMap = new Map<string, number>();
@@ -175,6 +186,16 @@ export async function GET(req: NextRequest) {
       country_cases_sum: countryCaseTotalSum,
       th_cases_pct: countryCaseTotalSum > 0 ? Number(((thCaseIds.size / countryCaseTotalSum) * 100).toFixed(1)) : 0,
       foreign_cases_pct: countryCaseTotalSum > 0 ? Number(((foreignCaseIds.size / countryCaseTotalSum) * 100).toFixed(1)) : 0,
+    },
+    date_range: {
+      filter_date_from: (sp.get("date_from") || "").trim(),
+      filter_date_to: (sp.get("date_to") || "").trim(),
+      filter_reported_from: (sp.get("reported_from") || "").trim(),
+      filter_reported_to: (sp.get("reported_to") || "").trim(),
+      min_event_date: String(drRow.min_event_date || ""),
+      max_event_date: String(drRow.max_event_date || ""),
+      min_reported_date: String(drRow.min_reported_date || ""),
+      max_reported_date: String(drRow.max_reported_date || ""),
     },
     country_by_events: countryByEvents,
     country_by_cases: countryByCases,

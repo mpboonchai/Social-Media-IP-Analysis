@@ -1,11 +1,22 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, Calendar } from "lucide-react";
 
 interface BarItem {
   label: string;
   value: number;
+}
+
+interface DateRangeInfo {
+  filter_date_from: string;
+  filter_date_to: string;
+  filter_reported_from: string;
+  filter_reported_to: string;
+  min_event_date: string;
+  max_event_date: string;
+  min_reported_date: string;
+  max_reported_date: string;
 }
 
 interface AnalyticsPayload {
@@ -22,6 +33,7 @@ interface AnalyticsPayload {
     th_cases_pct: number;
     foreign_cases_pct: number;
   };
+  date_range?: DateRangeInfo;
   country_by_events: BarItem[];
   country_by_cases: BarItem[];
   isp_by_events: BarItem[];
@@ -29,6 +41,62 @@ interface AnalyticsPayload {
 }
 
 const fmt = (n: number | undefined) => Number(n || 0).toLocaleString("th-TH");
+
+const THAI_MONTHS_SHORT = [
+  "ม.ค.",
+  "ก.พ.",
+  "มี.ค.",
+  "เม.ย.",
+  "พ.ค.",
+  "มิ.ย.",
+  "ก.ค.",
+  "ส.ค.",
+  "ก.ย.",
+  "ต.ค.",
+  "พ.ย.",
+  "ธ.ค.",
+];
+
+function formatThaiShortDate(iso?: string): string {
+  const m = String(iso || "").trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return "";
+  const yearBe2 = String((Number(m[1]) + 543) % 100).padStart(2, "0");
+  const monthIdx = Number(m[2]) - 1;
+  const day = Number(m[3]);
+  const monthStr = THAI_MONTHS_SHORT[monthIdx] || m[2];
+  return `${day} ${monthStr}${yearBe2}`;
+}
+
+function buildReferenceDateLabel(dr?: DateRangeInfo): string {
+  if (!dr) return "";
+  const parts: string[] = [];
+
+  const evFrom = dr.filter_date_from || dr.min_event_date;
+  const evTo = dr.filter_date_to || dr.max_event_date;
+  if (evFrom && evTo) {
+    const s = formatThaiShortDate(evFrom);
+    const e = formatThaiShortDate(evTo);
+    parts.push(s === e ? s : `${s} - ${e}`);
+  } else if (evFrom) {
+    parts.push(`ตั้งแต่ ${formatThaiShortDate(evFrom)}`);
+  } else if (evTo) {
+    parts.push(`ถึง ${formatThaiShortDate(evTo)}`);
+  }
+
+  if (dr.filter_reported_from || dr.filter_reported_to) {
+    const rf = formatThaiShortDate(dr.filter_reported_from || dr.min_reported_date);
+    const rt = formatThaiShortDate(dr.filter_reported_to || dr.max_reported_date);
+    if (rf && rt) {
+      parts.push(`รับแจ้ง ${rf === rt ? rf : `${rf} - ${rt}`}`);
+    } else if (rf) {
+      parts.push(`รับแจ้งตั้งแต่ ${rf}`);
+    } else if (rt) {
+      parts.push(`รับแจ้งถึง ${rt}`);
+    }
+  }
+
+  return parts.join(" · ");
+}
 
 const BAR_COLORS = [
   "#3b82f6",
@@ -46,14 +114,24 @@ const BAR_COLORS = [
 function VerticalBarChart({
   items,
   unit,
+  dateRangeLabel,
 }: {
   items: BarItem[];
   unit: string;
+  dateRangeLabel?: string;
 }) {
   const maxVal = Math.max(1, ...items.map((i) => i.value));
 
   return (
     <div className="w-full overflow-x-auto pb-2">
+      {dateRangeLabel && (
+        <div className="mb-1.5 flex items-center">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-[#05112b] border border-[#1d3a78] text-[11px] font-semibold text-[#ffd000]">
+            <Calendar className="w-3 h-3 shrink-0" />
+            <span>{dateRangeLabel}</span>
+          </span>
+        </div>
+      )}
       <div className="min-w-[520px] flex items-end gap-2 sm:gap-3 h-56 pt-7 px-2 border-b border-[#1d3a78]">
         {items.length === 0 ? (
           <div className="w-full text-center text-blue-300 text-xs self-center">ไม่มีข้อมูล</div>
@@ -180,6 +258,7 @@ export default function CountryIspStatsView({ filterQuery }: { filterQuery: stri
   }, [filterQuery]);
 
   const s = stats?.summary;
+  const dateRangeLabel = buildReferenceDateLabel(stats?.date_range);
 
   return (
     <div className="space-y-4">
@@ -188,8 +267,13 @@ export default function CountryIspStatsView({ filterQuery }: { filterQuery: stri
           <p className="text-[10px] tracking-widest text-[#ffd000] font-bold">
             COUNTRY & ISP INTELLIGENCE (TOP 10)
           </p>
-          <h2 className="text-sm sm:text-base font-bold text-white">
-            สถิติประเทศและเครือข่าย ISP 10 อันดับแรก — แยกตามจำนวน IP Event และ Case ID
+          <h2 className="text-sm sm:text-base font-bold text-white flex flex-wrap items-center gap-2">
+            <span>สถิติประเทศและเครือข่าย ISP 10 อันดับแรก — แยกตามจำนวน IP Event และ Case ID</span>
+            {dateRangeLabel && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#05112b] border border-[#ffd000]/50 text-xs font-bold text-[#ffd000]">
+                <Calendar className="w-3.5 h-3.5" /> {dateRangeLabel}
+              </span>
+            )}
           </h2>
           <p className="text-[11px] text-blue-200/80">
             * ระบบแยกรหัส Case ID ที่คั่นด้วย / (เช่น L69081110077 / L69081110063 นับเป็น 2 เคส) · รวมชื่อเครือข่ายเดียวกัน (เช่น ReadyIDC) และแยก AIS Mobile vs AIS Fibre ออกจากกันชัดเจน
@@ -220,7 +304,11 @@ export default function CountryIspStatsView({ filterQuery }: { filterQuery: stri
             </div>
             <div className="p-4 flex flex-col sm:flex-row items-center gap-4">
               <div className="flex-1 w-full min-w-0">
-                <VerticalBarChart items={stats?.country_by_events || []} unit="events" />
+                <VerticalBarChart
+                  items={stats?.country_by_events || []}
+                  unit="events"
+                  dateRangeLabel={dateRangeLabel}
+                />
               </div>
               <ThForeignDonut
                 total={s?.total_events || 0}
@@ -244,7 +332,11 @@ export default function CountryIspStatsView({ filterQuery }: { filterQuery: stri
             </div>
             <div className="p-4 flex flex-col sm:flex-row items-center gap-4">
               <div className="flex-1 w-full min-w-0">
-                <VerticalBarChart items={stats?.country_by_cases || []} unit="เคส" />
+                <VerticalBarChart
+                  items={stats?.country_by_cases || []}
+                  unit="เคส"
+                  dateRangeLabel={dateRangeLabel}
+                />
               </div>
               <ThForeignDonut
                 total={s?.country_cases_sum || 0}
@@ -267,7 +359,11 @@ export default function CountryIspStatsView({ filterQuery }: { filterQuery: stri
               </span>
             </div>
             <div className="p-4">
-              <VerticalBarChart items={stats?.isp_by_events || []} unit="events" />
+              <VerticalBarChart
+                items={stats?.isp_by_events || []}
+                unit="events"
+                dateRangeLabel={dateRangeLabel}
+              />
             </div>
           </div>
 
@@ -280,7 +376,11 @@ export default function CountryIspStatsView({ filterQuery }: { filterQuery: stri
               </span>
             </div>
             <div className="p-4">
-              <VerticalBarChart items={stats?.isp_by_cases || []} unit="เคส" />
+              <VerticalBarChart
+                items={stats?.isp_by_cases || []}
+                unit="เคส"
+                dateRangeLabel={dateRangeLabel}
+              />
             </div>
           </div>
         </div>

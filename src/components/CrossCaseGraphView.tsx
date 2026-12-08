@@ -13,6 +13,7 @@ import {
   MapPin,
   ChevronDown,
   ChevronRight,
+  Network,
 } from "lucide-react";
 import type {
   AccessIpInfo,
@@ -24,6 +25,7 @@ import type {
 import { formatDateDMY, formatDateTimeDMY } from "@/lib/date-format";
 import { IP_CATEGORY_META } from "@/lib/ip-category";
 import CaseIdLinks from "./CaseIdLinks";
+import LinkChartCanvas, { type ChartScopeMode } from "./LinkChartCanvas";
 
 interface CrossCaseKpis {
   shared_ips_total: number;
@@ -150,11 +152,19 @@ export default function CrossCaseGraphView({
   const [sharedSubnets, setSharedSubnets] = useState<SharedIpv6SubnetItem[]>([]);
   const [entities, setEntities] = useState<EntityClusterItem[]>([]);
 
-  const [subTab, setSubTab] = useState<"ips" | "ipv6" | "entities">("ips");
+  const [subTab, setSubTab] = useState<"ips" | "ipv6" | "entities" | "chart">("ips");
+  const [chartScope, setChartScope] = useState<ChartScopeMode>("entities");
+  const [chartFocusId, setChartFocusId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [crossCaseOnly, setCrossCaseOnly] = useState(false);
   const [catFilter, setCatFilter] = useState<"" | "HOME_TH" | "MOBILE_TH">("");
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+
+  function openOnChart(scope: ChartScopeMode, focusNodeId?: string | null) {
+    setChartScope(scope);
+    setChartFocusId(focusNodeId || null);
+    setSubTab("chart");
+  }
 
   const loadGraph = useCallback(async (refresh = false) => {
     setLoading(true);
@@ -488,6 +498,20 @@ export default function CrossCaseGraphView({
             >
               <UserCheck className="w-4 h-4" /> ตัวตนผู้จดทะเบียน ISP ({fmt(filteredEntities.length)})
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setChartFocusId(null);
+                setSubTab("chart");
+              }}
+              className={`px-3.5 py-2 rounded-lg font-bold flex items-center gap-1.5 transition ${
+                subTab === "chart"
+                  ? "bg-violet-400 text-[#05112b] shadow"
+                  : "bg-[#05112b] text-violet-200 border border-violet-400/50 hover:bg-[#10285e]"
+              }`}
+            >
+              <Network className="w-4 h-4" /> ชาร์ทความเชื่อมโยง (i2 Analysis)
+            </button>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -500,13 +524,15 @@ export default function CrossCaseGraphView({
               <RefreshCw className={`w-3.5 h-3.5 text-[#ffd000] ${loading ? "animate-spin" : ""}`} />
               ประมวลผลใหม่
             </button>
-            <button
-              type="button"
-              onClick={exportCsv}
-              className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1.5"
-            >
-              <Download className="w-3.5 h-3.5" /> ส่งออก CSV
-            </button>
+            {subTab !== "chart" && (
+              <button
+                type="button"
+                onClick={exportCsv}
+                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" /> ส่งออก CSV
+              </button>
+            )}
           </div>
         </div>
 
@@ -522,7 +548,7 @@ export default function CrossCaseGraphView({
             />
           </div>
 
-          {subTab !== "entities" && (
+          {subTab !== "entities" && subTab !== "chart" && (
             <select
               value={catFilter}
               onChange={(e) => setCatFilter(e.target.value as typeof catFilter)}
@@ -556,6 +582,18 @@ export default function CrossCaseGraphView({
         <div className="rounded-xl bg-[#0a1d45] border border-[#1d3a78] py-16 text-center text-sm text-blue-200">
           กำลังวิเคราะห์กราฟความเชื่อมโยง IP ร่วม, IPv6 /64 และตัวตนผู้จดทะเบียนข้ามคดี...
         </div>
+      ) : subTab === "chart" ? (
+        <LinkChartCanvas
+          sharedIps={sharedIps}
+          sharedSubnets={sharedSubnets}
+          entities={entities}
+          search={search}
+          crossCaseOnly={crossCaseOnly}
+          initialScope={chartScope}
+          initialFocusId={chartFocusId}
+          onOpenCaseDossier={onOpenCaseDossier}
+          onJumpToSearch={onJumpToSearch}
+        />
       ) : subTab === "ips" ? (
         /* ==================== SUB-TAB 1: SHARED EXACT THAI SUBSCRIBER IPS ==================== */
         <div className="rounded-xl bg-[#0a1d45] border border-[#1d3a78] overflow-hidden">
@@ -635,6 +673,14 @@ export default function CrossCaseGraphView({
                             >
                               {isOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
                               ดู {item.account_count} บัญชี
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openOnChart("ips", `ip:${item.ip}`)}
+                              className="px-2 py-1 rounded-lg bg-violet-900/70 hover:bg-violet-700 border border-violet-400/50 text-violet-200 font-bold inline-flex items-center gap-1"
+                              title="ดูแผนผังความเชื่อมโยง i2 เฉพาะ IP นี้"
+                            >
+                              <Network className="w-3.5 h-3.5" /> i2
                             </button>
                             {onJumpToSearch && (
                               <button
@@ -753,19 +799,29 @@ export default function CrossCaseGraphView({
                           />
                         </td>
                         <td className="px-3 py-2.5 text-center">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setExpanded((p) => ({
-                                ...p,
-                                [`sub-${sub.subnet_prefix}`]: !p[`sub-${sub.subnet_prefix}`],
-                              }))
-                            }
-                            className="px-2.5 py-1 rounded-lg bg-[#133273] hover:bg-[#1a4399] border border-sky-400/40 text-sky-200 font-bold inline-flex items-center gap-1"
-                          >
-                            {isOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-                            ดู {sub.account_count} บัญชี
-                          </button>
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpanded((p) => ({
+                                  ...p,
+                                  [`sub-${sub.subnet_prefix}`]: !p[`sub-${sub.subnet_prefix}`],
+                                }))
+                              }
+                              className="px-2.5 py-1 rounded-lg bg-[#133273] hover:bg-[#1a4399] border border-sky-400/40 text-sky-200 font-bold inline-flex items-center gap-1"
+                            >
+                              {isOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                              ดู {sub.account_count} บัญชี
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openOnChart("ipv6", `sub:${sub.subnet_prefix}`)}
+                              className="px-2 py-1 rounded-lg bg-violet-900/70 hover:bg-violet-700 border border-violet-400/50 text-violet-200 font-bold inline-flex items-center gap-1"
+                              title="ดูแผนผังความเชื่อมโยง i2 เฉพาะ Subnet /64 นี้"
+                            >
+                              <Network className="w-3.5 h-3.5" /> i2
+                            </button>
+                          </div>
                         </td>
                       </tr>
                       {isOpen && (
@@ -845,9 +901,19 @@ export default function CrossCaseGraphView({
                         </div>
                       )}
                     </div>
-                    <span className="px-2 py-0.5 rounded bg-[#05112b] border border-[#244894] font-mono text-[11px] text-[#ffd000]">
-                      {fmt(ent.event_count)} IP
-                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => openOnChart("entities", `ent:${ent.cluster_key}`)}
+                        className="px-2 py-0.5 rounded bg-violet-900/70 hover:bg-violet-700 border border-violet-400/50 text-violet-200 font-bold text-[11px] inline-flex items-center gap-1"
+                        title="ดูแผนผังความเชื่อมโยง i2 เฉพาะบุคคล/กลุ่มนี้"
+                      >
+                        <Network className="w-3 h-3" /> ชาร์ท i2
+                      </button>
+                      <span className="px-2 py-0.5 rounded bg-[#05112b] border border-[#244894] font-mono text-[11px] text-[#ffd000]">
+                        {fmt(ent.event_count)} IP
+                      </span>
+                    </div>
                   </div>
 
                   <div className="space-y-1 text-[11px] text-blue-100">

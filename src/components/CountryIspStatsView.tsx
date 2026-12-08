@@ -69,33 +69,23 @@ function formatThaiShortDate(iso?: string): string {
 
 function buildReferenceDateLabel(dr?: DateRangeInfo): string {
   if (!dr) return "";
-  const parts: string[] = [];
-
-  const evFrom = dr.filter_date_from || dr.min_event_date;
-  const evTo = dr.filter_date_to || dr.max_event_date;
-  if (evFrom && evTo) {
-    const s = formatThaiShortDate(evFrom);
-    const e = formatThaiShortDate(evTo);
-    parts.push(s === e ? s : `${s} - ${e}`);
-  } else if (evFrom) {
-    parts.push(`ตั้งแต่ ${formatThaiShortDate(evFrom)}`);
-  } else if (evTo) {
-    parts.push(`ถึง ${formatThaiShortDate(evTo)}`);
+  const repFrom = dr.filter_reported_from || dr.min_reported_date;
+  const repTo = dr.filter_reported_to || dr.max_reported_date;
+  if (repFrom && repTo) {
+    const s = formatThaiShortDate(repFrom);
+    const e = formatThaiShortDate(repTo);
+    if (!s && !e) return "";
+    return `วันรับแจ้ง: ${s === e ? s : `${s} - ${e}`}`;
   }
-
-  if (dr.filter_reported_from || dr.filter_reported_to) {
-    const rf = formatThaiShortDate(dr.filter_reported_from || dr.min_reported_date);
-    const rt = formatThaiShortDate(dr.filter_reported_to || dr.max_reported_date);
-    if (rf && rt) {
-      parts.push(`รับแจ้ง ${rf === rt ? rf : `${rf} - ${rt}`}`);
-    } else if (rf) {
-      parts.push(`รับแจ้งตั้งแต่ ${rf}`);
-    } else if (rt) {
-      parts.push(`รับแจ้งถึง ${rt}`);
-    }
+  if (repFrom) {
+    const s = formatThaiShortDate(repFrom);
+    return s ? `วันรับแจ้งตั้งแต่ ${s}` : "";
   }
-
-  return parts.join(" · ");
+  if (repTo) {
+    const e = formatThaiShortDate(repTo);
+    return e ? `วันรับแจ้งถึง ${e}` : "";
+  }
+  return "";
 }
 
 const BAR_COLORS = [

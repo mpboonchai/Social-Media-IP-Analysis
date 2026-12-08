@@ -293,6 +293,15 @@ export async function POST(req: NextRequest) {
             [chunk]
           );
         }
+        await pool.query(
+          `INSERT INTO subpoena_letters (letter_number, issue_date, due_date, updated_by)
+           VALUES (?, ?, ?, ?)
+           ON DUPLICATE KEY UPDATE
+             issue_date = COALESCE(VALUES(issue_date), issue_date),
+             due_date = COALESCE(VALUES(due_date), due_date),
+             updated_by = VALUES(updated_by)`,
+          [letterNo, issueDate, dueDate, user.username]
+        );
         totalDbUpdated += g.event_ids.length;
       }
     }

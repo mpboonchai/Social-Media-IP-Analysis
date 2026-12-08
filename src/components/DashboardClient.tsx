@@ -23,6 +23,9 @@ import {
   Clock,
   FileText,
   FolderKanban,
+  ClipboardCheck,
+  AlarmClock,
+  Share2,
 } from "lucide-react";
 import type { SessionUser } from "@/lib/auth";
 import ColumnFilterPopover from "./ColumnFilterPopover";
@@ -38,6 +41,9 @@ import SubpoenaBatchModal from "./SubpoenaBatchModal";
 import PageAdminsView from "./PageAdminsView";
 import CaseDossierView from "./CaseDossierView";
 import CaseIdLinks from "./CaseIdLinks";
+import SubpoenaBoardView from "./SubpoenaBoardView";
+import ExpiryUrgencyView from "./ExpiryUrgencyView";
+import CrossCaseGraphView from "./CrossCaseGraphView";
 import { formatDateDMY, formatDateTimeDMY, getCaseWindowHighlight, isTrueDtacOver20dResult } from "@/lib/date-format";
 import { IP_CATEGORY_META, resolveIpCategoryMeta } from "@/lib/ip-category";
 
@@ -196,7 +202,15 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [activeView, setActiveView] = useState<
-    "dashboard" | "analytics" | "excel" | "scammers" | "admins" | "dossier"
+    | "dashboard"
+    | "analytics"
+    | "excel"
+    | "scammers"
+    | "admins"
+    | "dossier"
+    | "subpoena_board"
+    | "urgency"
+    | "cross_case"
   >("dashboard");
   const [dossierModalCaseId, setDossierModalCaseId] = useState("");
   const [lastRefreshed, setLastRefreshed] = useState("");
@@ -1613,6 +1627,39 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
             >
               <FolderKanban className="w-4 h-4" /> แฟ้มสรุปคดี (Dossier)
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveView("urgency")}
+              className={`px-3 py-2 rounded-lg text-xs sm:text-sm font-bold flex items-center gap-1.5 transition ${
+                activeView === "urgency"
+                  ? "bg-[#ffd000] text-[#05112b] shadow"
+                  : "text-rose-200 hover:bg-[#10285e]"
+              }`}
+            >
+              <AlarmClock className="w-4 h-4" /> คิวด่วน IP ใกล้หมดอายุ
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveView("subpoena_board")}
+              className={`px-3 py-2 rounded-lg text-xs sm:text-sm font-bold flex items-center gap-1.5 transition ${
+                activeView === "subpoena_board"
+                  ? "bg-[#ffd000] text-[#05112b] shadow"
+                  : "text-blue-200 hover:bg-[#10285e]"
+              }`}
+            >
+              <ClipboardCheck className="w-4 h-4" /> ติดตามหมายเรียก
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveView("cross_case")}
+              className={`px-3 py-2 rounded-lg text-xs sm:text-sm font-bold flex items-center gap-1.5 transition ${
+                activeView === "cross_case"
+                  ? "bg-[#ffd000] text-[#05112b] shadow"
+                  : "text-emerald-200 hover:bg-[#10285e]"
+              }`}
+            >
+              <Share2 className="w-4 h-4" /> สืบโยงข้ามเคส
+            </button>
           </div>
 
           <div className="flex items-center gap-2 text-xs">
@@ -1815,9 +1862,31 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
           </>
         )}
 
-        {/* ==================== DATA SECTION: 6 VIEWS ==================== */}
+        {/* ==================== DATA SECTION: 9 VIEWS ==================== */}
         {activeView === "analytics" ? (
           <CountryIspStatsView filterQuery={buildFilterQuery().toString()} />
+        ) : activeView === "urgency" ? (
+          <ExpiryUrgencyView
+            isAdmin={user.role === "master_admin"}
+            onOpenCaseDossier={(cid) => setDossierModalCaseId(cid)}
+            onSubpoenaCommitted={() => fetchEvents(true)}
+          />
+        ) : activeView === "subpoena_board" ? (
+          <SubpoenaBoardView
+            isAdmin={user.role === "master_admin"}
+            onOpenCaseDossier={(cid) => setDossierModalCaseId(cid)}
+            onStatusUpdated={() => fetchEvents(true)}
+          />
+        ) : activeView === "cross_case" ? (
+          <CrossCaseGraphView
+            onOpenCaseDossier={(cid) => setDossierModalCaseId(cid)}
+            onJumpToSearch={(q) => {
+              setSearch(q);
+              setDebouncedSearch(q);
+              setOffset(0);
+              setActiveView("dashboard");
+            }}
+          />
         ) : activeView === "dossier" ? (
           <CaseDossierView
             mode="tab"

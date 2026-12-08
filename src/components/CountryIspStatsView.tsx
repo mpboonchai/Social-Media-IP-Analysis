@@ -19,20 +19,26 @@ interface DateRangeInfo {
   max_reported_date: string;
 }
 
+interface AnalyticsSummary {
+  total_events: number;
+  raw_total_events?: number;
+  unique_ips?: number;
+  unique_accounts?: number;
+  shared_ips?: number;
+  th_events: number;
+  foreign_events: number;
+  th_events_pct: number;
+  foreign_events_pct: number;
+  unique_case_ids: number;
+  th_cases: number;
+  foreign_cases: number;
+  country_cases_sum: number;
+  th_cases_pct: number;
+  foreign_cases_pct: number;
+}
+
 interface AnalyticsPayload {
-  summary: {
-    total_events: number;
-    th_events: number;
-    foreign_events: number;
-    th_events_pct: number;
-    foreign_events_pct: number;
-    unique_case_ids: number;
-    th_cases: number;
-    foreign_cases: number;
-    country_cases_sum: number;
-    th_cases_pct: number;
-    foreign_cases_pct: number;
-  };
+  summary: AnalyticsSummary;
   date_range?: DateRangeInfo;
   country_by_events: BarItem[];
   country_by_cases: BarItem[];
@@ -101,27 +107,56 @@ const BAR_COLORS = [
   "#2dd4bf",
 ];
 
+function ChartMetaHeader({
+  dateRangeLabel,
+  summary,
+}: {
+  dateRangeLabel?: string;
+  summary?: AnalyticsSummary;
+}) {
+  if (!dateRangeLabel && !summary) return null;
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] bg-[#05112b] border border-[#1d3a78] rounded-lg px-3 py-2">
+      {dateRangeLabel && (
+        <span className="inline-flex items-center gap-1.5 font-bold text-[#ffd000]">
+          <Calendar className="w-3.5 h-3.5 shrink-0" />
+          <span>{dateRangeLabel}</span>
+        </span>
+      )}
+      {summary && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-blue-200">
+          <span>
+            IP event <strong className="font-mono text-white">{fmt(summary.raw_total_events ?? summary.total_events)}</strong>
+          </span>
+          <span>
+            IP ไม่ซ้ำ <strong className="font-mono text-sky-300">{fmt(summary.unique_ips)}</strong>
+          </span>
+          <span>
+            บัญชี <strong className="font-mono text-emerald-300">{fmt(summary.unique_accounts)}</strong>
+          </span>
+          <span>
+            เคส ID <strong className="font-mono text-[#ffd000]">{fmt(summary.unique_case_ids)}</strong>
+          </span>
+          <span>
+            IP ที่หลายบัญชีใช้ร่วมกัน <strong className="font-mono text-rose-300">{fmt(summary.shared_ips)}</strong>
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function VerticalBarChart({
   items,
   unit,
-  dateRangeLabel,
 }: {
   items: BarItem[];
   unit: string;
-  dateRangeLabel?: string;
 }) {
   const maxVal = Math.max(1, ...items.map((i) => i.value));
 
   return (
     <div className="w-full overflow-x-auto pb-2">
-      {dateRangeLabel && (
-        <div className="mb-1.5 flex items-center">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-[#05112b] border border-[#1d3a78] text-[11px] font-semibold text-[#ffd000]">
-            <Calendar className="w-3 h-3 shrink-0" />
-            <span>{dateRangeLabel}</span>
-          </span>
-        </div>
-      )}
       <div className="min-w-[520px] flex items-end gap-2 sm:gap-3 h-56 pt-7 px-2 border-b border-[#1d3a78]">
         {items.length === 0 ? (
           <div className="w-full text-center text-blue-300 text-xs self-center">ไม่มีข้อมูล</div>
@@ -316,23 +351,25 @@ export default function CountryIspStatsView({ filterQuery }: { filterQuery: stri
                 {ipMetricBadge}
               </span>
             </div>
-            <div className="p-4 flex flex-col sm:flex-row items-center gap-4">
-              <div className="flex-1 w-full min-w-0">
-                <VerticalBarChart
-                  items={stats?.country_by_events || []}
+            <div className="p-4">
+              <ChartMetaHeader dateRangeLabel={dateRangeLabel} summary={s} />
+              <div className="flex flex-col sm:flex-row items-center gap-4">
+                <div className="flex-1 w-full min-w-0">
+                  <VerticalBarChart
+                    items={stats?.country_by_events || []}
+                    unit={ipMetricUnit}
+                  />
+                </div>
+                <ThForeignDonut
+                  total={s?.total_events || 0}
+                  subtitle={ipMetricBadge}
+                  thVal={s?.th_events || 0}
+                  thPct={s?.th_events_pct || 0}
+                  foreignVal={s?.foreign_events || 0}
+                  foreignPct={s?.foreign_events_pct || 0}
                   unit={ipMetricUnit}
-                  dateRangeLabel={dateRangeLabel}
                 />
               </div>
-              <ThForeignDonut
-                total={s?.total_events || 0}
-                subtitle={ipMetricBadge}
-                thVal={s?.th_events || 0}
-                thPct={s?.th_events_pct || 0}
-                foreignVal={s?.foreign_events || 0}
-                foreignPct={s?.foreign_events_pct || 0}
-                unit={ipMetricUnit}
-              />
             </div>
           </div>
 
@@ -344,23 +381,25 @@ export default function CountryIspStatsView({ filterQuery }: { filterQuery: stri
                 CASE ID ({fmt(s?.unique_case_ids)} เคสไม่ซ้ำ)
               </span>
             </div>
-            <div className="p-4 flex flex-col sm:flex-row items-center gap-4">
-              <div className="flex-1 w-full min-w-0">
-                <VerticalBarChart
-                  items={stats?.country_by_cases || []}
+            <div className="p-4">
+              <ChartMetaHeader dateRangeLabel={dateRangeLabel} summary={s} />
+              <div className="flex flex-col sm:flex-row items-center gap-4">
+                <div className="flex-1 w-full min-w-0">
+                  <VerticalBarChart
+                    items={stats?.country_by_cases || []}
+                    unit="เคส"
+                  />
+                </div>
+                <ThForeignDonut
+                  total={s?.country_cases_sum || 0}
+                  subtitle="เคส (นับตามประเทศ)"
+                  thVal={s?.th_cases || 0}
+                  thPct={s?.th_cases_pct || 0}
+                  foreignVal={s?.foreign_cases || 0}
+                  foreignPct={s?.foreign_cases_pct || 0}
                   unit="เคส"
-                  dateRangeLabel={dateRangeLabel}
                 />
               </div>
-              <ThForeignDonut
-                total={s?.country_cases_sum || 0}
-                subtitle="เคส (นับตามประเทศ)"
-                thVal={s?.th_cases || 0}
-                thPct={s?.th_cases_pct || 0}
-                foreignVal={s?.foreign_cases || 0}
-                foreignPct={s?.foreign_cases_pct || 0}
-                unit="เคส"
-              />
             </div>
           </div>
 
@@ -373,10 +412,10 @@ export default function CountryIspStatsView({ filterQuery }: { filterQuery: stri
               </span>
             </div>
             <div className="p-4">
+              <ChartMetaHeader dateRangeLabel={dateRangeLabel} summary={s} />
               <VerticalBarChart
                 items={stats?.isp_by_events || []}
                 unit={ipMetricUnit}
-                dateRangeLabel={dateRangeLabel}
               />
             </div>
           </div>
@@ -390,10 +429,10 @@ export default function CountryIspStatsView({ filterQuery }: { filterQuery: stri
               </span>
             </div>
             <div className="p-4">
+              <ChartMetaHeader dateRangeLabel={dateRangeLabel} summary={s} />
               <VerticalBarChart
                 items={stats?.isp_by_cases || []}
                 unit="เคส"
-                dateRangeLabel={dateRangeLabel}
               />
             </div>
           </div>

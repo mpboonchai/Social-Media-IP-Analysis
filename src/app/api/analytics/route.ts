@@ -53,7 +53,7 @@ export async function GET(req: NextRequest) {
   // 1. Pre-aggregate by rdap_network_id for IP Events (or Unique IPs)
   // 2. Pre-aggregate distinct (rdap_network_id, tpo_code) for Case IDs (fast!)
   // 3. Fetch actual min/max date bounds for the filtered dataset
-  const [evAggRes, caseAggRes, dateRangeRes] = await Promise.all([
+  const [evAggRes, caseAggRes, dateRangeRes, metaAggRes, sharedIpRes] = await Promise.all([
     pool.query<mysql.RowDataPacket[]>(
       `SELECT
          COALESCE(NULLIF(r.country, ''), 'ไม่ระบุ') AS country,
@@ -91,11 +91,32 @@ export async function GET(req: NextRequest) {
        ${filterFrom} ${whereSql}`,
       params
     ),
+    pool.query<mysql.RowDataPacket[]>(
+      `SELECT
+         COUNT(*) AS raw_total_events,
+         COUNT(DISTINCT CASE WHEN e.no_ip_data = 0 THEN e.ip_bin END) AS unique_ips,
+         COUNT(DISTINCT e.account_id) AS unique_accounts
+       ${filterFrom} ${whereSql}`,
+      params
+    ),
+    pool.query<mysql.RowDataPacket[]>(
+      `SELECT COUNT(*) AS shared_ips
+       FROM (
+         SELECT e.ip_bin
+         ${filterFrom}
+         ${whereSql ? `${whereSql} AND e.no_ip_data = 0` : `WHERE e.no_ip_data = 0`}
+         GROUP BY e.ip_bin
+         HAVING COUNT(DISTINCT e.account_id) >= 2
+       ) s`,
+      params
+    ),
   ]);
 
   const evRows = evAggRes[0];
   const caseRows = caseAggRes[0];
   const drRow = dateRangeRes[0]?.[0] || {};
+  const metaRow = metaAggRes[0]?.[0] || {};
+  const sharedRow = sharedIpRes[0]?.[0] || {};
 
   // Aggregate IP Events by Country & Normalized ISP
   const countryEventsMap = new Map<string, number>();
@@ -181,6 +202,10 @@ export async function GET(req: NextRequest) {
   const payload = {
     summary: {
       total_events: totalEvents,
+      raw_total_events: Number(metaRow.raw_total_events || 0),
+      unique_ips: Number(metaRow.unique_ips || 0),
+      unique_accounts: Number(metaRow.unique_accounts || 0),
+      shared_ips: Number(sharedRow.shared_ips || 0),
       th_events: thEvents,
       foreign_events: foreignEvents,
       th_events_pct: totalEvents > 0 ? Number(((thEvents / totalEvents) * 100).toFixed(1)) : 0,

@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="bgShield" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0d2b75" />
+      <stop offset="55%" stop-color="#071845" />
+      <stop offset="100%" stop-color="#040c24" />
+    </linearGradient>
+    <linearGradient id="goldEdge" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffe55c" />
+      <stop offset="50%" stop-color="#ffd000" />
+      <stop offset="100%" stop-color="#d99b00" />
+    </linearGradient>
+    <linearGradient id="cyberGlow" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="100%" stop-color="#ffd000" />
+    </linearGradient>
+  </defs>
+
+  <!-- Outer Tactical Shield -->
+  <path
+    d="M32 3 L56 12 V30 C56 46 44.5 56.5 32 61 C19.5 56.5 8 46 8 30 V12 Z"
+    fill="url(#bgShield)"
+    stroke="url(#goldEdge)"
+    stroke-width="3.2"
+    stroke-linejoin="round"
+  />
+
+  <!-- Inner Subtle Tech Frame -->
+  <path
+    d="M32 8 L51 15.2 V29.8 C51 42.8 41.8 51.5 32 55.3 C22.2 51.5 13 42.8 13 29.8 V15.2 Z"
+    fill="none"
+    stroke="#38bdf8"
+    stroke-opacity="0.28"
+    stroke-width="1.2"
+  />
+
+  <!-- Radar Ring -->
+  <circle cx="32" cy="30" r="14.5" fill="none" stroke="#38bdf8" stroke-opacity="0.32" stroke-width="1.4" stroke-dasharray="4 3" />
+
+  <!-- Cross-Case Network Link Lines -->
+  <line x1="21" y1="22" x2="43" y2="22" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" />
+  <line x1="21" y1="22" x2="32" y2="42" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" />
+  <line x1="43" y1="22" x2="32" y2="42" stroke="#ffd000" stroke-width="2.2" stroke-linecap="round" />
+  <line x1="32" y1="30" x2="21" y2="22" stroke="#ffffff" stroke-opacity="0.65" stroke-width="1.5" />
+  <line x1="32" y1="30" x2="43" y2="22" stroke="#ffffff" stroke-opacity="0.65" stroke-width="1.5" />
+  <line x1="32" y1="30" x2="32" y2="42" stroke="#ffffff" stroke-opacity="0.65" stroke-width="1.5" />
+
+  <!-- Network Nodes -->
+  <circle cx="21" cy="22" r="4" fill="#071845" stroke="#38bdf8" stroke-width="2.2" />
+  <circle cx="43" cy="22" r="4" fill="#071845" stroke="#38bdf8" stroke-width="2.2" />
+  <circle cx="32" cy="42" r="4.2" fill="#071845" stroke="#ffd000" stroke-width="2.3" />
+
+  <!-- Center Target Core (IP Eye / Cyber Core) -->
+  <circle cx="32" cy="30" r="5.6" fill="url(#cyberGlow)" stroke="#05112b" stroke-width="1.5" />
+  <circle cx="32" cy="30" r="2.1" fill="#05112b" />
+</svg>

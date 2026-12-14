@@ -1,7 +1,21 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { X, FileText, Download, Copy, Check, Mail, CheckCircle2, AlertTriangle, Loader2 } from "lucide-react";
+import {
+  X,
+  FileText,
+  Download,
+  Copy,
+  Check,
+  Mail,
+  CheckCircle2,
+  AlertTriangle,
+  Loader2,
+  FileSpreadsheet,
+  ShieldAlert,
+  ChevronDown,
+  ChevronRight,
+} from "lucide-react";
 
 interface LetterEmail {
   to: string;
@@ -13,6 +27,7 @@ interface LetterEmail {
 
 interface LetterResult {
   group_key: string;
+  seq_no: number;
   provider_code: string;
   provider_name: string;
   is_thai_isp: boolean;
@@ -22,14 +37,45 @@ interface LetterResult {
   recipient: string;
   address: string;
   event_count: number;
+  account_name: string;
+  part_index: number;
+  part_total: number;
+  tpo_codes: string[];
   accounts: string[];
   platforms: string[];
   email: LetterEmail;
 }
 
+interface SkippedRequestedItem {
+  record_key: string;
+  ip: string;
+  port: string;
+  local_time: string;
+  account: string;
+  platform: string;
+  provider_name: string;
+  existing_letter_number: string;
+  status_label: string;
+}
+
+interface RegisterPreviewRow {
+  seq_no: number;
+  provider_name: string;
+  request_type: string;
+  request_unit: string;
+  case_name: string;
+  request_data: string;
+  issue_date: string;
+  responsible_person: string;
+  remark: string;
+  received: boolean;
+}
+
 interface Props {
   open: boolean;
   recordKeys: string[];
+  filterQuery?: string; // when set, selects ALL filtered rows across all pages
+  filterTotalCount?: number;
   onClose: () => void;
   onCommitted: () => void;
 }
@@ -44,7 +90,20 @@ function addDaysIso(isoDate: string, days: number): string {
   return new Date(ms + days * 86_400_000).toISOString().slice(0, 10);
 }
 
-export default function SubpoenaBatchModal({ open, recordKeys, onClose, onCommitted }: Props) {
+function formatDateDMYBE(isoDate: string): string {
+  const m = String(isoDate || "").trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return isoDate;
+  return `${m[3]}/${m[2]}/${Number(m[1]) + 543}`;
+}
+
+export default function SubpoenaBatchModal({
+  open,
+  recordKeys,
+  filterQuery,
+  filterTotalCount,
+  onClose,
+  onCommitted,
+}: Props) {
   const [letterPrefix, setLetterPrefix] = useState("ตช. 0026.(12)2/");
   const [startNumber, setStartNumber] = useState<string>("");
   const [issueDate, setIssueDate] = useState<string>(() => todayIsoBkk());
@@ -58,28 +117,62 @@ export default function SubpoenaBatchModal({ open, recordKeys, onClose, onCommit
   const [contactEmail, setContactEmail] = useState("pct.asc.phone@cib.go.th");
   const [updateStatus, setUpdateStatus] = useState(true);
 
+  // Batch splitting & duplicate rules (default ON per investigator rules)
+  const [splitByAccount, setSplitByAccount] = useState(true);
+  const [maxIpsPerLetter, setMaxIpsPerLetter] = useState<number>(5);
+  const [skipAlreadyRequested, setSkipAlreadyRequested] = useState(true);
+
+  // Register Excel metadata (matching [ปอท.]สมุดคุมออกหมาย_.xlsx)
+  const [registerRequestType, setRegisterRequestType] = useState("ภายใน");
+  const [registerRequestUnit, setRegisterRequestUnit] = useState("ปอท");
+  const [registerResponsible, setRegisterResponsible] = useState("ชัย");
+
   const [loading, setLoading] = useState(false);
   const [committing, setCommitting] = useState(false);
   const [error, setError] = useState("");
   const [letters, setLetters] = useState<LetterResult[]>([]);
+  const [registerRows, setRegisterRows] = useState<RegisterPreviewRow[]>([]);
   const [totalSelected, setTotalSelected] = useState(0);
+  const [totalInput, setTotalInput] = useState(0);
+  const [endNumber, setEndNumber] = useState<number | null>(null);
+  const [truncatedByLimit, setTruncatedByLimit] = useState(false);
+
+  // Duplicate already-requested popup alert state (Rule 5)
+  const [skippedAlreadyList, setSkippedAlreadyList] = useState<SkippedRequestedItem[]>([]);
+  const [skippedAlreadyCount, setSkippedAlreadyCount] = useState(0);
+  const [duplicatePopupOpen, setDuplicatePopupOpen] = useState(false);
+
+  // Expanded email previews (collapse by default when > 8 letters for snappy UX)
+  const [expandedEmails, setExpandedEmails] = useState<Record<string, boolean>>({});
+
   const [committedInfo, setCommittedInfo] = useState<{
     updated_events: number;
     zip_filename: string | null;
     zip_base64: string | null;
+    register_excel_filename: string | null;
+    register_excel_base64: string | null;
   } | null>(null);
   const [copiedId, setCopiedId] = useState<string>("");
 
-  async function loadPreview(customStart?: number) {
-    if (!recordKeys.length) return;
+  const isAllFilteredMode = Boolean(filterQuery && filterQuery.length > 0);
+  const hasSelection = isAllFilteredMode || recordKeys.length > 0;
+
+  async function loadPreview(overrides?: {
+    start?: number;
+    split?: boolean;
+    maxIps?: number;
+    skipReq?: boolean;
+  }) {
+    if (!hasSelection) return;
     setLoading(true);
     setError("");
     try {
+      const customStart = overrides?.start;
       const res = await fetch("/api/subpoena/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          record_keys: recordKeys,
+          ...(isAllFilteredMode ? { filter_query: filterQuery } : { record_keys: recordKeys }),
           mode: "preview",
           letter_prefix: letterPrefix,
           start_number: customStart,
@@ -90,19 +183,48 @@ export default function SubpoenaBatchModal({ open, recordKeys, onClose, onCommit
           contact_position: contactPosition,
           contact_phone: contactPhone,
           contact_email: contactEmail,
+          split_by_account: overrides?.split ?? splitByAccount,
+          max_ips_per_letter: overrides?.maxIps ?? maxIpsPerLetter,
+          skip_already_requested: overrides?.skipReq ?? skipAlreadyRequested,
+          register_request_type: registerRequestType,
+          register_request_unit: registerRequestUnit,
+          register_responsible: registerResponsible,
         }),
       });
       const body = await res.json();
       if (!res.ok) {
         setError(body.error || `ตรวจสอบไม่สำเร็จ (${res.status})`);
         setLetters([]);
+        setRegisterRows([]);
         return;
       }
-      setLetters(body.letters || []);
+      const nextLetters: LetterResult[] = body.letters || [];
+      setLetters(nextLetters);
+      setRegisterRows(body.register_rows || []);
       setTotalSelected(Number(body.total_selected || 0));
+      setTotalInput(Number(body.total_input || 0));
+      setEndNumber(body.end_number ? Number(body.end_number) : null);
+      setTruncatedByLimit(Boolean(body.truncated_by_limit));
+
+      const skipCount = Number(body.skipped_already_requested_count || 0);
+      setSkippedAlreadyCount(skipCount);
+      setSkippedAlreadyList(body.skipped_already_requested || []);
+      if (skipCount > 0 && !overrides) {
+        setDuplicatePopupOpen(true);
+      }
+
       if (!customStart && body.suggested_start_number) {
         setStartNumber(String(body.suggested_start_number));
       }
+
+      // Auto-expand email drafts only when <= 6 letters
+      const exp: Record<string, boolean> = {};
+      if (nextLetters.length <= 6) {
+        nextLetters.forEach((l) => {
+          exp[l.group_key] = true;
+        });
+      }
+      setExpandedEmails(exp);
     } catch {
       setError("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
     } finally {
@@ -111,20 +233,21 @@ export default function SubpoenaBatchModal({ open, recordKeys, onClose, onCommit
   }
 
   useEffect(() => {
-    if (open && recordKeys.length > 0) {
+    if (open && hasSelection) {
       setCommittedInfo(null);
+      setDuplicatePopupOpen(false);
       loadPreview();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, recordKeys.join(",")]);
+  }, [open, filterQuery, recordKeys.join(",")]);
 
   if (!open) return null;
 
-  function triggerZipDownload(base64: string, filename: string) {
+  function triggerBase64Download(base64: string, filename: string, mimeType: string) {
     const bin = atob(base64);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const blob = new Blob([bytes], { type: "application/zip" });
+    const blob = new Blob([bytes], { type: mimeType });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -144,7 +267,7 @@ export default function SubpoenaBatchModal({ open, recordKeys, onClose, onCommit
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          record_keys: recordKeys,
+          ...(isAllFilteredMode ? { filter_query: filterQuery } : { record_keys: recordKeys }),
           mode: "commit",
           letter_prefix: letterPrefix,
           start_number: Number.isFinite(parsedStart) && parsedStart > 0 ? parsedStart : undefined,
@@ -156,6 +279,12 @@ export default function SubpoenaBatchModal({ open, recordKeys, onClose, onCommit
           contact_phone: contactPhone,
           contact_email: contactEmail,
           update_status: updateStatus,
+          split_by_account: splitByAccount,
+          max_ips_per_letter: maxIpsPerLetter,
+          skip_already_requested: skipAlreadyRequested,
+          register_request_type: registerRequestType,
+          register_request_unit: registerRequestUnit,
+          register_responsible: registerResponsible,
         }),
       });
       const body = await res.json();
@@ -164,13 +293,17 @@ export default function SubpoenaBatchModal({ open, recordKeys, onClose, onCommit
         return;
       }
       setLetters(body.letters || []);
+      setRegisterRows(body.register_rows || []);
+      setEndNumber(body.end_number ? Number(body.end_number) : null);
       setCommittedInfo({
         updated_events: Number(body.updated_events || 0),
         zip_filename: body.zip_filename || null,
         zip_base64: body.zip_base64 || null,
+        register_excel_filename: body.register_excel_filename || null,
+        register_excel_base64: body.register_excel_base64 || null,
       });
       if (body.zip_base64 && body.zip_filename) {
-        triggerZipDownload(body.zip_base64, body.zip_filename);
+        triggerBase64Download(body.zip_base64, body.zip_filename, "application/zip");
       }
       if (updateStatus && Number(body.updated_events || 0) > 0) {
         onCommitted();
@@ -185,13 +318,41 @@ export default function SubpoenaBatchModal({ open, recordKeys, onClose, onCommit
   function copyText(id: string, text: string) {
     navigator.clipboard.writeText(text).then(() => {
       setCopiedId(id);
-      setTimeout(() => setCopiedId((prev) => (prev === id ? "" : prev)), 1800);
+      setTimeout(() => setCopiedId((prev) => (prev === id ? "" : prev)), 2000);
     });
   }
 
+  function copyRegisterTsv() {
+    if (!registerRows.length) return;
+    // Exact 10 columns (A-J) matching [ปอท.]สมุดคุมออกหมาย_.xlsx — no header row so user can Ctrl+V right into the next empty row!
+    const tsv = registerRows
+      .map((r) =>
+        [
+          r.seq_no,
+          r.provider_name,
+          r.request_type,
+          r.request_unit,
+          r.case_name,
+          r.request_data.replace(/[\t\r\n]+/g, " "),
+          formatDateDMYBE(r.issue_date),
+          r.responsible_person,
+          r.remark.replace(/[\t\r\n]+/g, " "),
+          "FALSE",
+        ].join("\t")
+      )
+      .join("\n");
+    copyText("reg-tsv", tsv);
+  }
+
+  const parsedStartNum = Number(startNumber);
+  const displayRange =
+    letters.length > 0 && Number.isFinite(parsedStartNum) && parsedStartNum > 0
+      ? `${letterPrefix}${parsedStartNum} ถึง ${letterPrefix}${endNumber ?? parsedStartNum + letters.length - 1}`
+      : "";
+
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3">
-      <div className="w-full max-w-5xl max-h-[92vh] rounded-2xl bg-[#071638] border border-[#ffd000]/40 shadow-2xl flex flex-col overflow-hidden text-xs text-slate-100">
+      <div className="w-full max-w-6xl max-h-[93vh] rounded-2xl bg-[#071638] border border-[#ffd000]/40 shadow-2xl flex flex-col overflow-hidden text-xs text-slate-100 relative">
         {/* Header */}
         <div className="px-5 py-3.5 bg-[#05112b] border-b border-[#1d3a78] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -200,10 +361,13 @@ export default function SubpoenaBatchModal({ open, recordKeys, onClose, onCommit
             </div>
             <div>
               <h3 className="text-sm font-bold text-[#ffd000]">
-                ออกหนังสือหมายเรียกพยานเอกสาร (.docx) + ข้อความอีเมลอัตโนมัติ (ตัวทดสอบ)
+                ออกหนังสือหมายเรียกพยานเอกสารอัตโนมัติ (.docx + สมุดคุม Excel .xlsx + อีเมล)
               </h3>
               <p className="text-[11px] text-blue-200/80">
-                เลือกไว้ {recordKeys.length} รายการ · จัดกลุ่มตาม ISP อัตโนมัติ · รันเลขหนังสือต่อเนื่อง + ติ๊ก &quot;ขอข้อมูลแล้ว&quot;
+                {isAllFilteredMode
+                  ? `โหมดเลือกทั้งหมดตามตัวกรอง (${(filterTotalCount ?? totalInput).toLocaleString("th-TH")} รายการ)`
+                  : `เลือกไว้ ${recordKeys.length.toLocaleString("th-TH")} รายการ`}{" "}
+                · แยก 1 บัญชี / 1 ISP / สูงสุด {maxIpsPerLetter} IP ต่อฉบับ · รันเลขหนังสือต่อเนื่องอัตโนมัติ
               </p>
             </div>
           </div>
@@ -218,6 +382,91 @@ export default function SubpoenaBatchModal({ open, recordKeys, onClose, onCommit
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
+          {/* Batch Rules Banner */}
+          <div className="rounded-xl bg-[#0a1d45] border border-[#ffd000]/35 p-3 flex flex-wrap items-center gap-3">
+            <label className="inline-flex items-center gap-1.5 text-[#ffd000] font-bold cursor-pointer">
+              <input
+                type="checkbox"
+                checked={splitByAccount}
+                onChange={(e) => {
+                  const v = e.target.checked;
+                  setSplitByAccount(v);
+                  loadPreview({ start: Number(startNumber) || undefined, split: v });
+                }}
+                className="accent-[#ffd000] w-3.5 h-3.5"
+              />
+              <span>แยกหนังสือตามบัญชีโซเชียล (1 ฉบับ = 1 บัญชี + 1 ISP ไม่ปนกัน)</span>
+            </label>
+
+            <label className="inline-flex items-center gap-1.5 text-sky-200 font-semibold">
+              <span>จำกัด IP ต่อฉบับ:</span>
+              <select
+                value={maxIpsPerLetter}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setMaxIpsPerLetter(v);
+                  loadPreview({ start: Number(startNumber) || undefined, maxIps: v });
+                }}
+                className="px-2 py-1 rounded-lg bg-[#05112b] border border-sky-400/50 text-[#ffd000] font-bold font-mono"
+              >
+                <option value={5}>ไม่เกิน 5 IP / ฉบับ (แนะนำ)</option>
+                <option value={3}>ไม่เกิน 3 IP / ฉบับ</option>
+                <option value={10}>ไม่เกิน 10 IP / ฉบับ</option>
+                <option value={20}>ไม่เกิน 20 IP / ฉบับ</option>
+                <option value={50}>ไม่เกิน 50 IP / ฉบับ</option>
+              </select>
+            </label>
+
+            <label className="inline-flex items-center gap-1.5 text-amber-200 font-semibold cursor-pointer">
+              <input
+                type="checkbox"
+                checked={skipAlreadyRequested}
+                onChange={(e) => {
+                  const v = e.target.checked;
+                  setSkipAlreadyRequested(v);
+                  loadPreview({ start: Number(startNumber) || undefined, skipReq: v });
+                }}
+                className="accent-amber-400 w-3.5 h-3.5"
+              />
+              <span>ตัดรายการที่เคยขอแล้วอัตโนมัติ (ไม่ขอซ้ำ)</span>
+            </label>
+
+            {displayRange && (
+              <span className="ml-auto px-2.5 py-1 rounded-lg bg-[#05112b] border border-[#ffd000]/50 font-mono text-[11px] font-bold text-[#ffd000]">
+                รันเลข: {displayRange} ({letters.length} ฉบับ)
+              </span>
+            )}
+          </div>
+
+          {/* Already-Requested Warning Strip (Rule 5) */}
+          {skippedAlreadyCount > 0 && (
+            <div className="rounded-xl bg-amber-950/75 border border-amber-400/60 px-4 py-2.5 text-amber-100 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ShieldAlert className="w-5 h-5 text-amber-400 shrink-0" />
+                <div>
+                  <span className="font-bold text-amber-300">
+                    ตรวจพบรายการที่เคยออกหมายขอข้อมูลแล้ว {skippedAlreadyCount.toLocaleString("th-TH")} รายการ
+                  </span>{" "}
+                  — ระบบตัดออกอัตโนมัติเพื่อไม่ให้ออกหมายซ้ำ (เหลือที่พร้อมออกหมายใหม่{" "}
+                  <strong className="text-white">{totalSelected.toLocaleString("th-TH")}</strong> รายการ)
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDuplicatePopupOpen(true)}
+                className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 font-bold"
+              >
+                ดูรายการที่เคยขอแล้ว ({skippedAlreadyCount})
+              </button>
+            </div>
+          )}
+
+          {truncatedByLimit && (
+            <div className="rounded-xl bg-sky-950/70 border border-sky-400/50 px-3.5 py-2 text-sky-200">
+              ℹ️ รายการที่ตรงเงื่อนไขมีมากกว่า 5,000 รายการ ระบบดึงมาประมวลผลชุดแรก 5,000 รายการก่อน เพื่อความรวดเร็วและเสถียร
+            </div>
+          )}
+
           {/* Config Form */}
           <div className="rounded-xl bg-[#0a1d45] border border-[#1d3a78] p-3.5 space-y-3">
             <div className="grid grid-cols-1 md:grid-cols-4 gap-2.5">
@@ -230,22 +479,24 @@ export default function SubpoenaBatchModal({ open, recordKeys, onClose, onCommit
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-blue-300 mb-1">เลขรันเริ่มต้น (อัตโนมัติ)</label>
+                <label className="block text-[11px] text-[#ffd000] font-bold mb-1">
+                  เลขหนังสือเริ่มต้น (รันอัตโนมัติถึงฉบับสุดท้าย)
+                </label>
                 <div className="flex gap-1.5">
                   <input
                     type="number"
                     min={1}
                     value={startNumber}
                     onChange={(e) => setStartNumber(e.target.value)}
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#05112b] border border-[#ffd000]/60 text-[#ffd000] font-mono font-bold"
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#05112b] border border-[#ffd000] text-[#ffd000] font-mono font-bold"
                   />
                   <button
                     type="button"
-                    onClick={() => loadPreview(Number(startNumber) || undefined)}
+                    onClick={() => loadPreview({ start: Number(startNumber) || undefined })}
                     className="px-2.5 py-1.5 rounded-lg bg-[#133273] hover:bg-[#1a4399] border border-[#2d58b5] text-blue-100 shrink-0"
-                    title="รีเฟรชตัวอย่างเลขหนังสือ"
+                    title="คำนวณเลขหนังสือใหม่"
                   >
-                    รีเฟรช
+                    คำนวณเลข
                   </button>
                 </div>
               </div>
@@ -301,7 +552,7 @@ export default function SubpoenaBatchModal({ open, recordKeys, onClose, onCommit
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 items-center">
+            <div className="grid grid-cols-2 md:grid-cols-6 gap-2.5 items-end">
               <div>
                 <label className="block text-[11px] text-blue-300 mb-1">ตำแหน่งผู้ประสานงาน</label>
                 <input
@@ -311,21 +562,48 @@ export default function SubpoenaBatchModal({ open, recordKeys, onClose, onCommit
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-blue-300 mb-1">เบอร์โทรผู้ประสานงาน</label>
+                <label className="block text-[11px] text-blue-300 mb-1">เบอร์โทร</label>
                 <input
                   value={contactPhone}
                   onChange={(e) => setContactPhone(e.target.value)}
                   className="w-full px-2.5 py-1.5 rounded-lg bg-[#05112b] border border-[#244894] text-white font-mono"
                 />
               </div>
-              <label className="flex items-center gap-2 pt-4 text-emerald-300 font-semibold cursor-pointer">
+              <div>
+                <label className="block text-[11px] text-emerald-300 mb-1">สมุดคุม: ประเภท</label>
+                <select
+                  value={registerRequestType}
+                  onChange={(e) => setRegisterRequestType(e.target.value)}
+                  className="w-full px-2 py-1.5 rounded-lg bg-[#05112b] border border-emerald-500/40 text-white"
+                >
+                  <option value="ภายใน">ภายใน</option>
+                  <option value="ภายนอก">ภายนอก</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] text-emerald-300 mb-1">สมุดคุม: หน่วยที่ขอ</label>
+                <input
+                  value={registerRequestUnit}
+                  onChange={(e) => setRegisterRequestUnit(e.target.value)}
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#05112b] border border-emerald-500/40 text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-emerald-300 mb-1">สมุดคุม: ผู้รับผิดชอบ</label>
+                <input
+                  value={registerResponsible}
+                  onChange={(e) => setRegisterResponsible(e.target.value)}
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#05112b] border border-emerald-500/40 text-white"
+                />
+              </div>
+              <label className="flex items-center gap-1.5 pb-1.5 text-emerald-300 font-semibold cursor-pointer">
                 <input
                   type="checkbox"
                   checked={updateStatus}
                   onChange={(e) => setUpdateStatus(e.target.checked)}
-                  className="accent-emerald-400 w-4 h-4"
+                  className="accent-emerald-400 w-4 h-4 shrink-0"
                 />
-                ติ๊ก &quot;ขอข้อมูลแล้ว&quot; + บันทึกเลขหนังสือลง DB อัตโนมัติ
+                <span className="leading-tight">อัปเดตขอข้อมูลแล้วลง DB</span>
               </label>
             </div>
           </div>
@@ -338,12 +616,12 @@ export default function SubpoenaBatchModal({ open, recordKeys, onClose, onCommit
           )}
 
           {committedInfo && (
-            <div className="rounded-xl bg-emerald-950/70 border border-emerald-400/60 px-4 py-3 text-emerald-100 flex flex-wrap items-center justify-between gap-2">
+            <div className="rounded-xl bg-emerald-950/75 border border-emerald-400/60 px-4 py-3 text-emerald-100 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
                 <div>
                   <div className="font-bold text-sm">
-                    สร้างหมายเรียกสำเร็จ {letters.length} ฉบับ (รวม {totalSelected} รายการ IP)
+                    สร้างหมายเรียกสำเร็จ {letters.length} ฉบับ ({displayRange} · รวม {totalSelected} รายการ IP)
                   </div>
                   <div className="text-[11px] text-emerald-200/90">
                     {committedInfo.updated_events > 0
@@ -352,130 +630,254 @@ export default function SubpoenaBatchModal({ open, recordKeys, onClose, onCommit
                   </div>
                 </div>
               </div>
-              {committedInfo.zip_base64 && committedInfo.zip_filename && (
-                <button
-                  type="button"
-                  onClick={() => triggerZipDownload(committedInfo.zip_base64!, committedInfo.zip_filename!)}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1.5"
-                >
-                  <Download className="w-4 h-4" /> ดาวน์โหลด ZIP อีกครั้ง
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {committedInfo.register_excel_base64 && committedInfo.register_excel_filename && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      triggerBase64Download(
+                        committedInfo.register_excel_base64!,
+                        committedInfo.register_excel_filename!,
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                      )
+                    }
+                    className="px-3 py-1.5 rounded-lg bg-[#ffd000] hover:bg-[#eab308] text-[#05112b] font-bold flex items-center gap-1.5 shadow"
+                  >
+                    <FileSpreadsheet className="w-4 h-4" /> ดาวน์โหลด Excel สมุดคุม (.xlsx)
+                  </button>
+                )}
+                {registerRows.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={copyRegisterTsv}
+                    className="px-3 py-1.5 rounded-lg bg-[#133273] hover:bg-[#1a4399] border border-sky-400/50 text-sky-100 font-bold flex items-center gap-1.5"
+                    title="คัดลอก 10 คอลัมน์ (A-J) เพื่อกด Ctrl+V วางต่อท้ายสมุดคุมออกหมายได้ทันที"
+                  >
+                    {copiedId === "reg-tsv" ? (
+                      <Check className="w-4 h-4 text-emerald-400" />
+                    ) : (
+                      <Copy className="w-4 h-4" />
+                    )}
+                    {copiedId === "reg-tsv" ? "คัดลอกแล้ว! (Ctrl+V ได้เลย)" : "คัดลอกแถวสมุดคุม (Ctrl+V)"}
+                  </button>
+                )}
+                {committedInfo.zip_base64 && committedInfo.zip_filename && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      triggerBase64Download(
+                        committedInfo.zip_base64!,
+                        committedInfo.zip_filename!,
+                        "application/zip"
+                      )
+                    }
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1.5"
+                  >
+                    <Download className="w-4 h-4" /> ดาวน์โหลด ZIP ทั้งชุดอีกครั้ง
+                  </button>
+                )}
+              </div>
             </div>
           )}
 
-          {/* ISP Grouped Preview & Email Drafts */}
+          {/* Letter Previews */}
           {loading ? (
             <div className="py-10 text-center text-blue-200 flex items-center justify-center gap-2">
-              <Loader2 className="w-4 h-4 animate-spin text-[#ffd000]" /> กำลังจัดกลุ่ม ISP และเตรียมเลขหนังสือ...
+              <Loader2 className="w-4 h-4 animate-spin text-[#ffd000]" /> กำลังแยกหนังสือตามบัญชีโซเชียล / ISP / ไม่เกิน {maxIpsPerLetter} IP ต่อฉบับ และตรวจสอบรายการที่เคยขอแล้ว...
+            </div>
+          ) : letters.length === 0 ? (
+            <div className="py-10 text-center text-amber-300 font-semibold rounded-xl bg-[#0a1d45] border border-amber-500/40">
+              {skippedAlreadyCount > 0
+                ? `รายการที่เลือกทั้งหมด (${skippedAlreadyCount} รายการ) เคยออกหมายขอข้อมูลไปแล้ว จึงไม่มีรายการใหม่ที่ต้องออกหมายเพิ่ม`
+                : "ไม่พบรายการ IP ที่สามารถออกหมายเรียกได้"}
             </div>
           ) : (
-            <div className="space-y-3">
-              <div className="text-[11px] text-blue-300 font-semibold">
-                รายการหนังสือที่จะออกแยกตาม ISP ({letters.length} ฉบับ · {totalSelected} รายการ IP ที่ใช้ได้):
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-[11px] text-blue-300 font-semibold">
+                  รายการหนังสือที่จะออกทั้งหมด ({letters.length} ฉบับ · {totalSelected} รายการ IP ที่ยังไม่เคยขอ):
+                </div>
+                {registerRows.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={copyRegisterTsv}
+                    className="px-2.5 py-1 rounded-lg bg-[#10285e] hover:bg-[#1a3a82] border border-emerald-400/40 text-emerald-200 font-semibold flex items-center gap-1"
+                    title="คัดลอกตาราง 10 คอลัมน์ (A-J) ตรงกับไฟล์ [ปอท.]สมุดคุมออกหมาย_.xlsx"
+                  >
+                    {copiedId === "reg-tsv" ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    {copiedId === "reg-tsv" ? "คัดลอกแถวสมุดคุมแล้ว!" : "คัดลอกแถวสมุดคุม Excel (Ctrl+V)"}
+                  </button>
+                )}
               </div>
-              {letters.map((lt, idx) => (
-                <div
-                  key={lt.group_key}
-                  className="rounded-xl bg-[#0a1d45] border border-[#244894] p-3.5 space-y-2.5"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1a346e] pb-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="px-2 py-0.5 rounded bg-[#ffd000] text-[#05112b] font-bold font-mono">
-                        #{idx + 1} · {lt.letter_no}
-                      </span>
-                      <span className="font-bold text-white text-sm">{lt.provider_name}</span>
-                      <span className="px-2 py-0.5 rounded bg-[#133273] text-sky-200 font-mono">
-                        {lt.event_count} IP
-                      </span>
-                      {!lt.matched_preset && (
-                        <span className="px-2 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-500/40">
-                          ยังไม่พบใน Preset (ใช้ชื่อจาก RDAP)
+
+              {letters.map((lt, idx) => {
+                const isEmailOpen = Boolean(expandedEmails[lt.group_key]);
+                return (
+                  <div
+                    key={lt.group_key}
+                    className="rounded-xl bg-[#0a1d45] border border-[#244894] p-3 space-y-2"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1a346e] pb-2">
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                        <span className="px-2 py-0.5 rounded bg-[#ffd000] text-[#05112b] font-bold font-mono shrink-0">
+                          #{idx + 1} · {lt.letter_no}
+                        </span>
+                        <span className="font-bold text-white text-sm">{lt.provider_name}</span>
+                        <span className="px-2 py-0.5 rounded bg-[#133273] text-sky-200 font-mono shrink-0">
+                          {lt.event_count}/{maxIpsPerLetter} IP
+                        </span>
+                        {lt.part_total > 1 && (
+                          <span className="px-2 py-0.5 rounded bg-violet-900/70 border border-violet-400/40 text-violet-200 font-mono text-[10px]">
+                            ฉบับย่อย {lt.part_index}/{lt.part_total}
+                          </span>
+                        )}
+                        {!lt.matched_preset && (
+                          <span className="px-2 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-500/40">
+                            ยังไม่พบใน Preset (ใช้ชื่อจาก RDAP)
+                          </span>
+                        )}
+                      </div>
+                      <span className="font-mono text-[11px] text-blue-300">{lt.docx_filename}</span>
+                    </div>
+
+                    {/* Social Account & Case ID Line */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] bg-[#05112b]/80 rounded-lg px-2.5 py-1.5 border border-[#1a346e]">
+                      <div className="min-w-0 truncate">
+                        <span className="text-blue-300 font-semibold">บัญชีโซเชียล: </span>
+                        <span className="text-[#ffd000] font-semibold">
+                          [{lt.platforms.join("/")}]
+                        </span>{" "}
+                        <span className="text-white font-mono" title={lt.account_name}>
+                          {lt.account_name || lt.accounts.join(" / ")}
+                        </span>
+                      </div>
+                      {lt.tpo_codes.length > 0 && (
+                        <span className="font-mono text-emerald-300 shrink-0">
+                          Case ID: {lt.tpo_codes.join(" / ")}
                         </span>
                       )}
                     </div>
-                    <span className="font-mono text-[11px] text-blue-300">{lt.docx_filename}</span>
-                  </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px]">
-                    <div>
-                      <span className="text-blue-300">เรียน: </span>
-                      <span className="text-white">{lt.recipient}</span>
-                    </div>
-                    <div>
-                      <span className="text-blue-300">ที่อยู่: </span>
-                      <span className="text-slate-200">{lt.address}</span>
-                    </div>
-                  </div>
-
-                  {/* Email Copy Box */}
-                  <div className="rounded-lg bg-[#05112b] border border-[#1d3a78] p-2.5 space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 text-[#ffd000] font-semibold">
-                        <Mail className="w-3.5 h-3.5" /> ข้อความอีเมลพร้อมส่ง ({lt.email.language})
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px]">
+                      <div>
+                        <span className="text-blue-300">เรียน: </span>
+                        <span className="text-white">{lt.recipient}</span>
                       </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {lt.email.to && (
-                          <button
-                            type="button"
-                            onClick={() => copyText(`to-${idx}`, lt.email.to)}
-                            className="px-2 py-1 rounded bg-[#10285e] hover:bg-[#1a3a82] text-blue-100 flex items-center gap-1"
-                          >
-                            {copiedId === `to-${idx}` ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                            คัดลอก To
-                          </button>
-                        )}
-                        {lt.email.cc && (
-                          <button
-                            type="button"
-                            onClick={() => copyText(`cc-${idx}`, lt.email.cc)}
-                            className="px-2 py-1 rounded bg-[#10285e] hover:bg-[#1a3a82] text-blue-100 flex items-center gap-1"
-                          >
-                            {copiedId === `cc-${idx}` ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                            คัดลอก CC
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => copyText(`subj-${idx}`, lt.email.subject)}
-                          className="px-2 py-1 rounded bg-[#10285e] hover:bg-[#1a3a82] text-blue-100 flex items-center gap-1"
-                        >
-                          {copiedId === `subj-${idx}` ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                          คัดลอกหัวข้อ
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => copyText(`body-${idx}`, lt.email.body)}
-                          className="px-2 py-1 rounded bg-emerald-700 hover:bg-emerald-600 text-white font-semibold flex items-center gap-1"
-                        >
-                          {copiedId === `body-${idx}` ? <Check className="w-3 h-3 text-white" /> : <Copy className="w-3 h-3" />}
-                          คัดลอกเนื้อความ
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5 text-[11px] font-mono">
-                      <div className="truncate">
-                        <span className="text-blue-400">To: </span>
-                        <span className={lt.email.to ? "text-emerald-300" : "text-amber-300"}>
-                          {lt.email.to || "(ยังไม่มีอีเมลใน Preset — โปรดระบุก่อนส่ง)"}
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate">
+                          <span className="text-blue-300">ที่อยู่: </span>
+                          <span className="text-slate-200">{lt.address}</span>
                         </span>
-                      </div>
-                      <div className="truncate">
-                        <span className="text-blue-400">CC: </span>
-                        <span className="text-sky-200">{lt.email.cc || "—"}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedEmails((p) => ({
+                              ...p,
+                              [lt.group_key]: !p[lt.group_key],
+                            }))
+                          }
+                          className="px-2 py-0.5 rounded bg-[#10285e] hover:bg-[#1a3a82] text-sky-200 inline-flex items-center gap-1 shrink-0"
+                        >
+                          {isEmailOpen ? (
+                            <ChevronDown className="w-3.5 h-3.5" />
+                          ) : (
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          )}
+                          ร่างอีเมล ({lt.email.language})
+                        </button>
                       </div>
                     </div>
-                    <div className="text-[11px]">
-                      <span className="text-blue-400">เรื่อง: </span>
-                      <span className="text-white font-semibold">{lt.email.subject}</span>
-                    </div>
-                    <pre className="text-[11px] text-slate-200 bg-[#030b1c] rounded p-2 max-h-40 overflow-y-auto whitespace-pre-wrap font-sans leading-relaxed border border-[#163066]">
-                      {lt.email.body}
-                    </pre>
+
+                    {isEmailOpen && (
+                      <div className="rounded-lg bg-[#05112b] border border-[#1d3a78] p-2.5 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 text-[#ffd000] font-semibold">
+                            <Mail className="w-3.5 h-3.5" /> ข้อความอีเมลพร้อมส่ง ({lt.email.language})
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {lt.email.to && (
+                              <button
+                                type="button"
+                                onClick={() => copyText(`to-${idx}`, lt.email.to)}
+                                className="px-2 py-1 rounded bg-[#10285e] hover:bg-[#1a3a82] text-blue-100 flex items-center gap-1"
+                              >
+                                {copiedId === `to-${idx}` ? (
+                                  <Check className="w-3 h-3 text-emerald-400" />
+                                ) : (
+                                  <Copy className="w-3 h-3" />
+                                )}
+                                คัดลอก To
+                              </button>
+                            )}
+                            {lt.email.cc && (
+                              <button
+                                type="button"
+                                onClick={() => copyText(`cc-${idx}`, lt.email.cc)}
+                                className="px-2 py-1 rounded bg-[#10285e] hover:bg-[#1a3a82] text-blue-100 flex items-center gap-1"
+                              >
+                                {copiedId === `cc-${idx}` ? (
+                                  <Check className="w-3 h-3 text-emerald-400" />
+                                ) : (
+                                  <Copy className="w-3 h-3" />
+                                )}
+                                คัดลอก CC
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => copyText(`subj-${idx}`, lt.email.subject)}
+                              className="px-2 py-1 rounded bg-[#10285e] hover:bg-[#1a3a82] text-blue-100 flex items-center gap-1"
+                            >
+                              {copiedId === `subj-${idx}` ? (
+                                <Check className="w-3 h-3 text-emerald-400" />
+                              ) : (
+                                <Copy className="w-3 h-3" />
+                              )}
+                              คัดลอกหัวข้อ
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => copyText(`body-${idx}`, lt.email.body)}
+                              className="px-2 py-1 rounded bg-emerald-700 hover:bg-emerald-600 text-white font-semibold flex items-center gap-1"
+                            >
+                              {copiedId === `body-${idx}` ? (
+                                <Check className="w-3 h-3 text-white" />
+                              ) : (
+                                <Copy className="w-3 h-3" />
+                              )}
+                              คัดลอกเนื้อความ
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-1.5 text-[11px] font-mono">
+                          <div className="truncate">
+                            <span className="text-blue-400">To: </span>
+                            <span className={lt.email.to ? "text-emerald-300" : "text-amber-300"}>
+                              {lt.email.to || "(ยังไม่มีอีเมลใน Preset — โปรดระบุก่อนส่ง)"}
+                            </span>
+                          </div>
+                          <div className="truncate">
+                            <span className="text-blue-400">CC: </span>
+                            <span className="text-sky-200">{lt.email.cc || "—"}</span>
+                          </div>
+                        </div>
+                        <div className="text-[11px]">
+                          <span className="text-blue-400">เรื่อง: </span>
+                          <span className="text-white font-semibold">{lt.email.subject}</span>
+                        </div>
+                        <pre className="text-[11px] text-slate-200 bg-[#030b1c] rounded p-2 max-h-40 overflow-y-auto whitespace-pre-wrap font-sans leading-relaxed border border-[#163066]">
+                          {lt.email.body}
+                        </pre>
+                      </div>
+                    )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -483,7 +885,7 @@ export default function SubpoenaBatchModal({ open, recordKeys, onClose, onCommit
         {/* Footer */}
         <div className="px-5 py-3 bg-[#05112b] border-t border-[#1d3a78] flex flex-wrap items-center justify-between gap-2">
           <div className="text-[11px] text-blue-300">
-            ระบบจะรวมไฟล์ `.docx` ทุกฉบับ + `Email_Drafts_All_ISPs.txt` เป็นไฟล์ `.zip` ดาวน์โหลดทีเดียว
+            ระบบจะรวมไฟล์ `.docx` ทุกฉบับ + ไฟล์ Excel สมุดคุมออกหมาย (`.xlsx`) + ร่างอีเมล เป็นไฟล์ `.zip` ดาวน์โหลดทีเดียว
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -501,17 +903,102 @@ export default function SubpoenaBatchModal({ open, recordKeys, onClose, onCommit
             >
               {committing ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin" /> กำลังสร้างหมายเรียก...
+                  <Loader2 className="w-4 h-4 animate-spin" /> กำลังสร้าง {letters.length} ฉบับ + สมุดคุม Excel...
                 </>
               ) : (
                 <>
-                  <Download className="w-4 h-4" /> ออกหมายเรียกทั้งหมด ({letters.length} ฉบับ)
-                  {updateStatus ? " + อัปเดตขอข้อมูลแล้ว" : ""}
+                  <Download className="w-4 h-4" /> ออกหมายเรียกทั้งหมด ({letters.length} ฉบับ) + สมุดคุม Excel
                 </>
               )}
             </button>
           </div>
         </div>
+
+        {/* Rule 5: Pop-up Alert Modal for Already-Requested Items */}
+        {duplicatePopupOpen && skippedAlreadyCount > 0 && (
+          <div className="fixed inset-0 z-[60] bg-black/75 flex items-center justify-center p-4">
+            <div className="w-full max-w-2xl max-h-[82vh] rounded-2xl bg-[#071638] border-2 border-amber-400 shadow-2xl flex flex-col overflow-hidden">
+              <div className="px-4 py-3 bg-amber-950/80 border-b border-amber-400/50 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-amber-300 font-bold text-sm">
+                  <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0" />
+                  <span>แจ้งเตือน: พบรายการที่เคยออกหมายขอข้อมูลแล้ว ({skippedAlreadyCount} รายการ)</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDuplicatePopupOpen(false)}
+                  className="p-1 rounded hover:bg-amber-900/60 text-amber-200"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="p-4 space-y-3 overflow-y-auto flex-1 text-xs">
+                <p className="text-amber-100 leading-relaxed">
+                  ระบบตรวจสอบพบว่ามี <strong className="text-[#ffd000]">{skippedAlreadyCount} รายการ</strong> ที่เคยดำเนินการขอข้อมูลแล้ว
+                  ระบบจึง <strong>ตัดรายการเหล่านี้ออกโดยอัตโนมัติไม่ใส่ซ้ำในหนังสือฉบับใหม่</strong>{" "}
+                  {letters.length > 0 ? (
+                    <>
+                      (เหลือรายการที่ยังไม่เคยขอทั้งหมด{" "}
+                      <strong className="text-emerald-300">{totalSelected} รายการ</strong> จัดเป็น{" "}
+                      <strong className="text-[#ffd000]">{letters.length} ฉบับ</strong>)
+                    </>
+                  ) : (
+                    <span className="text-rose-300 font-bold">
+                      (ไม่มีรายการใหม่เหลือสำหรับออกหมายเรียก)
+                    </span>
+                  )}
+                </p>
+
+                <div className="rounded-xl border border-[#1d3a78] overflow-hidden">
+                  <div className="max-h-64 overflow-y-auto">
+                    <table className="w-full text-left text-[11px] border-collapse">
+                      <thead className="bg-[#05112b] text-blue-200 sticky top-0">
+                        <tr>
+                          <th className="px-2.5 py-2">IP Address</th>
+                          <th className="px-2.5 py-2">วัน-เวลา</th>
+                          <th className="px-2.5 py-2">บัญชีโซเชียล</th>
+                          <th className="px-2.5 py-2">สถานะ / เลขหนังสือเดิม</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#163066]">
+                        {skippedAlreadyList.slice(0, 100).map((sk) => (
+                          <tr key={sk.record_key} className="bg-[#0a1d45]">
+                            <td className="px-2.5 py-1.5 font-mono text-[#ffd000] whitespace-nowrap">
+                              {sk.ip}
+                              {sk.port ? `:${sk.port}` : ""}
+                            </td>
+                            <td className="px-2.5 py-1.5 font-mono text-blue-200 whitespace-nowrap">
+                              {sk.local_time}
+                            </td>
+                            <td className="px-2.5 py-1.5 text-white max-w-[180px] truncate" title={sk.account}>
+                              {sk.account}
+                            </td>
+                            <td className="px-2.5 py-1.5 whitespace-nowrap">
+                              <span className="px-1.5 py-0.5 rounded bg-amber-900/70 text-amber-200 font-semibold mr-1">
+                                {sk.status_label}
+                              </span>
+                              {sk.existing_letter_number && (
+                                <span className="font-mono text-sky-300">{sk.existing_letter_number}</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+              <div className="px-4 py-3 bg-[#05112b] border-t border-[#1d3a78] flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setDuplicatePopupOpen(false)}
+                  className="px-4 py-1.5 rounded-lg bg-[#ffd000] hover:bg-[#eab308] text-[#05112b] font-bold"
+                >
+                  รับทราบ {letters.length > 0 ? `(ดำเนินการต่อ ${letters.length} ฉบับ)` : ""}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

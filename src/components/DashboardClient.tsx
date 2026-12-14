@@ -295,6 +295,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
   const [completeMsg, setCompleteMsg] = useState("");
   const [selectedSubpoenaKeys, setSelectedSubpoenaKeys] = useState<string[]>([]);
   const [subpoenaOpen, setSubpoenaOpen] = useState(false);
+  const [subpoenaUseAllFiltered, setSubpoenaUseAllFiltered] = useState(false);
 
   const fetchEvents = useCallback(
     async (forceFull = false) => {
@@ -1921,6 +1922,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
           <ExcelManagerView
             records={data?.records || []}
             totalFilteredCount={Number(data?.pagination.total || 0)}
+            filterQuery={buildFilterQuery().toString()}
             isAdmin={user.role === "master_admin"}
             sortBy={sortBy}
             sortDir={sortDir}
@@ -1945,10 +1947,26 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
                 {user.role === "master_admin" && selectedSubpoenaKeys.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => setSubpoenaOpen(true)}
+                    onClick={() => {
+                      setSubpoenaUseAllFiltered(false);
+                      setSubpoenaOpen(true);
+                    }}
                     className="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold flex items-center gap-1.5 shadow"
                   >
-                    <FileText className="w-3.5 h-3.5" /> ออกหมายเรียก ({selectedSubpoenaKeys.length} รายการ)
+                    <FileText className="w-3.5 h-3.5" /> ออกหมายที่ติ๊ก ({selectedSubpoenaKeys.length} รายการ)
+                  </button>
+                )}
+                {user.role === "master_admin" && Number(data?.pagination.total || 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSubpoenaUseAllFiltered(true);
+                      setSubpoenaOpen(true);
+                    }}
+                    title="ออกหนังสือหมายเรียกทั้งหมดตามตัวกรองปัจจุบัน (แยก 1 บัญชี / 1 ISP / ไม่เกิน 5 IP ต่อฉบับ + ตัดรายการที่เคยขอแล้วอัตโนมัติ)"
+                    className="px-3 py-1.5 rounded-lg bg-fuchsia-700 hover:bg-fuchsia-600 border border-fuchsia-400/50 text-white text-xs font-bold flex items-center gap-1.5 shadow"
+                  >
+                    <FileText className="w-3.5 h-3.5" /> ออกหมายทั้งหมดที่กรอง ({fmt(data?.pagination.total)})
                   </button>
                 )}
                 <button
@@ -2810,10 +2828,16 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
 
       <SubpoenaBatchModal
         open={subpoenaOpen}
-        recordKeys={selectedSubpoenaKeys}
-        onClose={() => setSubpoenaOpen(false)}
+        recordKeys={subpoenaUseAllFiltered ? [] : selectedSubpoenaKeys}
+        filterQuery={subpoenaUseAllFiltered ? buildFilterQuery().toString() : undefined}
+        filterTotalCount={Number(data?.pagination.total || 0)}
+        onClose={() => {
+          setSubpoenaOpen(false);
+          setSubpoenaUseAllFiltered(false);
+        }}
         onCommitted={() => {
           setSelectedSubpoenaKeys([]);
+          setSubpoenaUseAllFiltered(false);
           fetchEvents(true);
         }}
       />

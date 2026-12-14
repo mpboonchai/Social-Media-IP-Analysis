@@ -91,6 +91,7 @@ interface RowDraft {
 interface ExcelManagerViewProps {
   records: ExcelEventRow[];
   totalFilteredCount?: number;
+  filterQuery?: string;
   isAdmin: boolean;
   sortBy: string;
   sortDir: "asc" | "desc";
@@ -109,6 +110,7 @@ const uniq = (arr: Array<string | null | undefined>) =>
 export default function ExcelManagerView({
   records,
   totalFilteredCount,
+  filterQuery,
   isAdmin,
   sortBy,
   sortDir,
@@ -126,6 +128,7 @@ export default function ExcelManagerView({
   const [importing, setImporting] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
   const [subpoenaOpen, setSubpoenaOpen] = useState(false);
+  const [subpoenaUseAllFiltered, setSubpoenaUseAllFiltered] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [bulkStatus, setBulkStatus] = useState<
@@ -300,6 +303,19 @@ export default function ExcelManagerView({
           <span className="px-2.5 py-1 rounded-lg bg-[#ffd000]/15 border border-[#ffd000]/50 text-[#ffd000] font-bold">
             โหมดตาราง Excel (ครบทุกคอลัมน์ + กรองทุกคอลัมน์)
           </span>
+          {isAdmin && (totalFilteredCount ?? records.length) > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setSubpoenaUseAllFiltered(Boolean(filterQuery));
+                setSubpoenaOpen(true);
+              }}
+              title="ออกหนังสือหมายเรียกทั้งหมดตามตัวกรองปัจจุบัน (แยก 1 บัญชี / 1 ISP / ไม่เกิน 5 IP ต่อฉบับ + ตัดรายการที่เคยขอแล้วอัตโนมัติ)"
+              className="px-3 py-1.5 rounded-lg bg-fuchsia-700 hover:bg-fuchsia-600 border border-fuchsia-400/50 text-white font-bold flex items-center gap-1.5 shadow"
+            >
+              <FileText className="w-3.5 h-3.5" /> ออกหมายทั้งหมดที่กรอง ({(totalFilteredCount ?? records.length).toLocaleString("th-TH")})
+            </button>
+          )}
           <button
             type="button"
             onClick={onExportExcel}
@@ -410,10 +426,13 @@ export default function ExcelManagerView({
           </button>
           <button
             type="button"
-            onClick={() => setSubpoenaOpen(true)}
+            onClick={() => {
+              setSubpoenaUseAllFiltered(false);
+              setSubpoenaOpen(true);
+            }}
             className="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white font-bold flex items-center gap-1.5 shadow"
           >
-            <FileText className="w-3.5 h-3.5" /> ออกหมายเรียกพยานเอกสาร ({selectedKeys.length} รายการ)
+            <FileText className="w-3.5 h-3.5" /> ออกหมายที่ติ๊ก ({selectedKeys.length} รายการ)
           </button>
         </div>
       )}
@@ -774,10 +793,16 @@ export default function ExcelManagerView({
 
       <SubpoenaBatchModal
         open={subpoenaOpen}
-        recordKeys={selectedKeys}
-        onClose={() => setSubpoenaOpen(false)}
+        recordKeys={subpoenaUseAllFiltered ? [] : selectedKeys}
+        filterQuery={subpoenaUseAllFiltered ? filterQuery : undefined}
+        filterTotalCount={totalFilteredCount ?? records.length}
+        onClose={() => {
+          setSubpoenaOpen(false);
+          setSubpoenaUseAllFiltered(false);
+        }}
         onCommitted={() => {
           setSelectedKeys([]);
+          setSubpoenaUseAllFiltered(false);
           onSaved();
         }}
       />

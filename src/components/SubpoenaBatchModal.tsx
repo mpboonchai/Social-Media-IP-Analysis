@@ -165,6 +165,14 @@ export default function SubpoenaBatchModal({
   const [undoClearWindow, setUndoClearWindow] = useState(true);
   const [undoing, setUndoing] = useState(false);
   const [undoResult, setUndoResult] = useState<string>("");
+  const [undoPopupData, setUndoPopupData] = useState<{
+    letter_prefix: string;
+    start_number: number;
+    end_number: number;
+    reverted_requested: number;
+    deleted_letters: number;
+    reverted_window_covered: number;
+  } | null>(null);
 
   const isAllFilteredMode = Boolean(filterQuery && filterQuery.length > 0);
   const hasSelection = isAllFilteredMode || recordKeys.length > 0;
@@ -359,11 +367,22 @@ export default function SubpoenaBatchModal({
         setError(body.error || `ย้อนกลับไม่สำเร็จ (${res.status})`);
         return;
       }
+      const revertedReq = Number(body.reverted_requested || 0);
+      const deletedLet = Number(body.deleted_letters || 0);
+      const revertedWin = Number(body.reverted_window_covered || 0);
       setUndoResult(
-        `ย้อนกลับสำเร็จ: คืนสถานะ "ยังไม่ได้ขอ" ${Number(body.reverted_requested || 0).toLocaleString("th-TH")} รายการ · ` +
-          `ลบทะเบียนหนังสือ ${Number(body.deleted_letters || 0).toLocaleString("th-TH")} ฉบับ · ` +
-          `ล้างหมายเหตุ "อยู่ในห้วงวันรับแจ้งที่ขอข้อมูลแล้ว" ${Number(body.reverted_window_covered || 0).toLocaleString("th-TH")} รายการ`
+        `ย้อนกลับสำเร็จ: คืนสถานะ "ยังไม่ได้ขอ" ${revertedReq.toLocaleString("th-TH")} รายการ · ` +
+          `ลบทะเบียนหนังสือ ${deletedLet.toLocaleString("th-TH")} ฉบับ · ` +
+          `ล้างหมายเหตุ "อยู่ในห้วงวันรับแจ้งที่ขอข้อมูลแล้ว" ${revertedWin.toLocaleString("th-TH")} รายการ`
       );
+      setUndoPopupData({
+        letter_prefix: String(body.letter_prefix || letterPrefix),
+        start_number: Number(body.start_number || s),
+        end_number: Number(body.end_number || e),
+        reverted_requested: revertedReq,
+        deleted_letters: deletedLet,
+        reverted_window_covered: revertedWin,
+      });
       setCommittedInfo(null);
       onCommitted();
       await loadPreview();
@@ -1176,6 +1195,72 @@ export default function SubpoenaBatchModal({
                   className="px-4 py-1.5 rounded-lg bg-[#ffd000] hover:bg-[#eab308] text-[#05112b] font-bold"
                 >
                   รับทราบ {letters.length > 0 ? `(ดำเนินการต่อ ${letters.length} ฉบับ)` : ""}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Pop-up Alert Modal after Undo Subpoena Batch succeeds */}
+        {undoPopupData && (
+          <div className="fixed inset-0 z-[70] bg-black/75 flex items-center justify-center p-4">
+            <div className="w-full max-w-md rounded-2xl bg-[#071638] border-2 border-emerald-400 shadow-2xl overflow-hidden">
+              <div className="px-4 py-3 bg-emerald-950/80 border-b border-emerald-400/50 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-emerald-300 font-bold text-sm">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+                  <span>ย้อนกลับชุดหมายเรียกสำเร็จ</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setUndoPopupData(null)}
+                  className="p-1 rounded hover:bg-emerald-900/60 text-emerald-200"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="p-4 space-y-2.5 text-xs text-slate-100">
+                <div className="text-blue-200">
+                  ช่วงเลขหนังสือ:{" "}
+                  <strong className="text-[#ffd000] font-mono">
+                    {undoPopupData.letter_prefix}
+                    {undoPopupData.start_number} – {undoPopupData.letter_prefix}
+                    {undoPopupData.end_number}
+                  </strong>
+                </div>
+                <div className="rounded-xl bg-[#05112b] border border-[#1d3a78] p-3 space-y-1.5">
+                  <div className="flex justify-between">
+                    <span className="text-slate-300">คืนสถานะ &quot;ยังไม่ได้ขอ&quot;:</span>
+                    <strong className="text-emerald-300 font-mono">
+                      {undoPopupData.reverted_requested.toLocaleString("th-TH")} รายการ
+                    </strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-300">ลบทะเบียนหนังสือออกหมาย:</span>
+                    <strong className="text-amber-300 font-mono">
+                      {undoPopupData.deleted_letters.toLocaleString("th-TH")} ฉบับ
+                    </strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-300">ล้างหมายเหตุในห้วงวันรับแจ้ง:</span>
+                    <strong className="text-cyan-300 font-mono">
+                      {undoPopupData.reverted_window_covered.toLocaleString("th-TH")} รายการ
+                    </strong>
+                  </div>
+                </div>
+                <p className="text-[11px] text-emerald-200/80">
+                  ระบบรีเฟรชรายการใหม่ให้อัตโนมัติแล้ว สามารถกดออกหมายเรียกใหม่ได้ทันทีครับ
+                </p>
+              </div>
+              <div className="px-4 py-3 bg-[#05112b] border-t border-[#1d3a78] flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUndoPopupData(null);
+                    setUndoOpen(false);
+                  }}
+                  className="px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#05112b] font-bold"
+                >
+                  ตกลง
                 </button>
               </div>
             </div>

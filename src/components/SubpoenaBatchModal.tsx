@@ -15,6 +15,7 @@ import {
   ShieldAlert,
   ChevronDown,
   ChevronRight,
+  RotateCcw,
 } from "lucide-react";
 
 interface LetterEmail {
@@ -156,6 +157,14 @@ export default function SubpoenaBatchModal({
     register_excel_base64: string | null;
   } | null>(null);
   const [copiedId, setCopiedId] = useState<string>("");
+
+  // Undo committed batch state
+  const [undoOpen, setUndoOpen] = useState(false);
+  const [undoStartNum, setUndoStartNum] = useState("1860");
+  const [undoEndNum, setUndoEndNum] = useState("1946");
+  const [undoClearWindow, setUndoClearWindow] = useState(true);
+  const [undoing, setUndoing] = useState(false);
+  const [undoResult, setUndoResult] = useState<string>("");
 
   const isAllFilteredMode = Boolean(filterQuery && filterQuery.length > 0);
   const hasSelection = isAllFilteredMode || recordKeys.length > 0;
@@ -314,13 +323,54 @@ export default function SubpoenaBatchModal({
       if (body.zip_base64 && body.zip_filename) {
         triggerBase64Download(body.zip_base64, body.zip_filename, "application/zip");
       }
-      if (updateStatus && Number(body.updated_events || 0) > 0) {
+      if (updateStatus && (Number(body.updated_events || 0) > 0 || Number(body.updated_window_events || 0) > 0)) {
         onCommitted();
       }
     } catch {
       setError("เกิดข้อผิดพลาดระหว่างสร้างไฟล์หมายเรียก");
     } finally {
       setCommitting(false);
+    }
+  }
+
+  async function handleUndoBatch() {
+    const s = Number(undoStartNum);
+    const e = Number(undoEndNum);
+    if (!Number.isFinite(s) || !Number.isFinite(e) || s < 1 || e < s) {
+      setError("กรุณาระบุเลขหนังสือเริ่มต้น-สิ้นสุดที่จะย้อนกลับให้ถูกต้อง");
+      return;
+    }
+    setUndoing(true);
+    setError("");
+    setUndoResult("");
+    try {
+      const res = await fetch("/api/subpoena/undo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          letter_prefix: letterPrefix,
+          start_number: s,
+          end_number: e,
+          clear_window_covered: undoClearWindow,
+        }),
+      });
+      const body = await res.json();
+      if (!res.ok) {
+        setError(body.error || `ย้อนกลับไม่สำเร็จ (${res.status})`);
+        return;
+      }
+      setUndoResult(
+        `ย้อนกลับสำเร็จ: คืนสถานะ "ยังไม่ได้ขอ" ${Number(body.reverted_requested || 0).toLocaleString("th-TH")} รายการ · ` +
+          `ลบทะเบียนหนังสือ ${Number(body.deleted_letters || 0).toLocaleString("th-TH")} ฉบับ · ` +
+          `ล้างหมายเหตุ "อยู่ในห้วงวันรับแจ้งที่ขอข้อมูลแล้ว" ${Number(body.reverted_window_covered || 0).toLocaleString("th-TH")} รายการ`
+      );
+      setCommittedInfo(null);
+      onCommitted();
+      await loadPreview();
+    } catch {
+      setError("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์เพื่อย้อนกลับได้");
+    } finally {
+      setUndoing(false);
     }
   }
 
@@ -380,17 +430,106 @@ export default function SubpoenaBatchModal({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg bg-[#0f2454] hover:bg-[#1a3a82] text-blue-200"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setUndoOpen((v) => !v)}
+              className="px-2.5 py-1.5 rounded-lg bg-rose-950/70 hover:bg-rose-900/80 border border-rose-400/50 text-rose-200 font-bold flex items-center gap-1.5 text-[11px]"
+              title="ย้อนกลับชุดหมายเรียกที่ออกไปแล้ว ให้กลับเป็นสถานะยังไม่ได้ขอ"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              ย้อนกลับชุดหมาย
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-lg bg-[#0f2454] hover:bg-[#1a3a82] text-blue-200"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
+          {undoOpen && (
+            <div className="rounded-xl bg-rose-950/60 border border-rose-400/60 p-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-bold text-rose-200 flex items-center gap-1.5">
+                  <RotateCcw className="w-4 h-4 text-rose-300" />
+                  ย้อนกลับชุดหมายเรียกที่ออกไปแล้ว (คืนสถานะเป็น &quot;ยังไม่ได้ขอ&quot;)
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setUndoOpen(false)}
+                  className="text-[11px] text-rose-300 hover:text-white"
+                >
+                  ซ่อน
+                </button>
+              </div>
+              <div className="flex flex-wrap items-end gap-2.5">
+                <div>
+                  <label className="block text-[11px] text-rose-200 mb-1">คำนำหน้าเลขหนังสือ</label>
+                  <input
+                    value={letterPrefix}
+                    onChange={(e) => setLetterPrefix(e.target.value)}
+                    className="w-40 px-2.5 py-1.5 rounded-lg bg-[#05112b] border border-rose-400/40 text-white font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-rose-200 mb-1">เลขเริ่มต้น</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={undoStartNum}
+                    onChange={(e) => setUndoStartNum(e.target.value)}
+                    className="w-24 px-2.5 py-1.5 rounded-lg bg-[#05112b] border border-rose-400/40 text-white font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-rose-200 mb-1">ถึงเลขสุดท้าย</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={undoEndNum}
+                    onChange={(e) => setUndoEndNum(e.target.value)}
+                    className="w-24 px-2.5 py-1.5 rounded-lg bg-[#05112b] border border-rose-400/40 text-white font-mono"
+                  />
+                </div>
+                <label className="inline-flex items-center gap-1.5 pb-1.5 text-rose-100 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={undoClearWindow}
+                    onChange={(e) => setUndoClearWindow(e.target.checked)}
+                    className="accent-rose-400 w-3.5 h-3.5"
+                  />
+                  <span>ล้าง &quot;ไม่ต้องขอ (อยู่ในห้วงวันรับแจ้งที่ขอข้อมูลแล้ว)&quot; ด้วย</span>
+                </label>
+                <button
+                  type="button"
+                  disabled={undoing}
+                  onClick={handleUndoBatch}
+                  className="ml-auto px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  {undoing ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" /> กำลังย้อนกลับ...
+                    </>
+                  ) : (
+                    <>
+                      <RotateCcw className="w-3.5 h-3.5" /> ยืนยันย้อนกลับเป็น &quot;ยังไม่ได้ขอ&quot;
+                    </>
+                  )}
+                </button>
+              </div>
+              {undoResult && (
+                <div className="rounded-lg bg-emerald-950/75 border border-emerald-400/50 px-3 py-2 text-emerald-200 font-semibold">
+                  {undoResult}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Batch Rules Banner */}
           <div className="rounded-xl bg-[#0a1d45] border border-[#ffd000]/35 p-3 flex flex-wrap items-center gap-3">
             <label className="inline-flex items-center gap-1.5 text-[#ffd000] font-bold cursor-pointer">

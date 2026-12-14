@@ -50,15 +50,15 @@ export async function POST(req: NextRequest) {
     const [res1] = await pool.query<mysql.ResultSetHeader>(
       `UPDATE ip_request_tracking
        SET requested = 0,
-           letter_number = NULL,
+           letter_number = '',
            updated_by = ?
-       WHERE letter_number IN (?)`,
+       WHERE TRIM(letter_number) IN (?)`,
       [user.username, letterNumbers]
     );
 
     const [res2] = await pool.query<mysql.ResultSetHeader>(
       `DELETE FROM subpoena_letters
-       WHERE letter_number IN (?)`,
+       WHERE TRIM(letter_number) IN (?)`,
       [letterNumbers]
     );
 
@@ -67,19 +67,16 @@ export async function POST(req: NextRequest) {
       const [res3] = await pool.query<mysql.ResultSetHeader>(
         `UPDATE ip_request_tracking
          SET no_ip_request_needed = 0,
-             result = NULLIF(
-               TRIM(
+             result = TRIM(
+               BOTH ' ' FROM REPLACE(
                  REPLACE(
-                   REPLACE(
-                     REPLACE(result, CONCAT(' | ', ?), ''),
-                     CONCAT(?, ' | '),
-                     ''
-                   ),
-                   ?,
+                   REPLACE(COALESCE(result, ''), CONCAT(' | ', ?), ''),
+                   CONCAT(?, ' | '),
                    ''
-                 )
-               ),
-               ''
+                 ),
+                 ?,
+                 ''
+               )
              ),
              updated_by = ?
          WHERE no_ip_request_needed = 1

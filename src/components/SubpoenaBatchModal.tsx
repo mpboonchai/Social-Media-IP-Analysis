@@ -541,6 +541,12 @@ export default function SubpoenaBatchModal({
                   )}
                 </button>
               </div>
+              {error && (
+                <div className="rounded-lg bg-rose-950/90 border border-rose-400 px-3 py-2 text-rose-200 font-semibold flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+                  <span>{error}</span>
+                </div>
+              )}
               {undoResult && (
                 <div className="rounded-lg bg-emerald-950/75 border border-emerald-400/50 px-3 py-2 text-emerald-200 font-semibold">
                   {undoResult}

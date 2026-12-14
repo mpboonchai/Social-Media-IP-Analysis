@@ -377,48 +377,12 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // 4.5 Deduplicate within reported_date ±3 days per (Social Account + ISP)
+    // 4.5 Deduplicate within reported_date ±3 days per (Social Account + ISP) within the current batch
     const THREE_DAYS_MS = 3 * 86_400_000;
     const windowCoveredEventIds: number[] = [];
     let activePendingRows: mysql.RowDataPacket[] = pendingRows;
 
     if (skipWindowDuplicates && pendingRows.length > 0) {
-      const involvedAccountIds = Array.from(
-        new Set(pendingRows.map((r) => Number(r.account_id)).filter((id) => Number.isFinite(id) && id > 0))
-      );
-
-      // Map: `${accWindowKey}::${ispKey}` -> UTC ms of already-requested events in DB
-      const dbCoveredEvMsMap = new Map<string, number[]>();
-      if (involvedAccountIds.length > 0) {
-        const [dbReqRows] = await pool.query<mysql.RowDataPacket[]>(
-          `SELECT e.account_id, e.local_time, e.network, e.owner
-           FROM ip_events e
-           JOIN ip_request_tracking t ON t.ip_event_id = e.id
-           WHERE e.account_id IN (?)
-             AND e.no_ip_data = 0
-             AND (
-               t.requested = 1
-               OR t.replied = 1
-               OR t.received = 1
-               OR TRIM(COALESCE(t.letter_number, '')) <> ''
-             )`,
-          [involvedAccountIds]
-        );
-        for (const dr of dbReqRows) {
-          const evIso = extractIsoDates(dr.local_time)[0];
-          const evMs = evIso ? isoDateToUtcMs(evIso) : NaN;
-          if (!Number.isFinite(evMs)) continue;
-          const dNet = String(dr.network || "").trim();
-          const dOwn = String(dr.owner || "").trim();
-          const dMatched = matchIspContact(contacts, dNet, dOwn);
-          const dIspKey = dMatched ? dMatched.provider_code : `RAW:${dNet || dOwn || "UNKNOWN"}`;
-          const key = `ID:${Number(dr.account_id)}::${dIspKey}`;
-          const arr = dbCoveredEvMsMap.get(key) || [];
-          arr.push(evMs);
-          dbCoveredEvMsMap.set(key, arr);
-        }
-      }
-
       type AnnotatedPending = {
         row: mysql.RowDataPacket;
         accWindowKey: string;
@@ -478,14 +442,12 @@ export async function POST(req: NextRequest) {
         const pairKey = `${item.accWindowKey}::${item.ispKey}`;
         const rdWindowKey = `${pairKey}::${item.matchedRdMs}`;
 
-        const dbEvList = dbCoveredEvMsMap.get(pairKey) || [];
-        const coveredByDb = dbEvList.some((dbEvMs) => Math.abs(dbEvMs - item.matchedRdMs!) <= THREE_DAYS_MS);
         const batchEvList = batchClaimedEvMsMap.get(pairKey) || [];
         const coveredByBatch =
           batchClaimedRdSet.has(rdWindowKey) ||
           batchEvList.some((bEvMs) => Math.abs(bEvMs - item.matchedRdMs!) <= THREE_DAYS_MS);
 
-        if (coveredByDb || coveredByBatch) {
+        if (coveredByBatch) {
           windowCoveredEventIds.push(Number(item.row.id));
           continue;
         }

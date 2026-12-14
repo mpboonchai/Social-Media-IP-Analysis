@@ -451,7 +451,7 @@ export default function SubpoenaBatchModal({
                 }}
                 className="accent-cyan-400 w-3.5 h-3.5"
               />
-              <span>เว้นช่วงวันรับแจ้ง ±3 วัน ที่ขอ ISP เดียวกันแล้ว</span>
+              <span>เว้นช่วงวันรับแจ้ง ±3 วัน (ตรวจซ้ำในรอบเดียวกัน · บัญชี+ISP เดียวกัน)</span>
             </label>
 
             {displayRange && (
@@ -465,7 +465,7 @@ export default function SubpoenaBatchModal({
             <div className="rounded-xl bg-cyan-950/70 border border-cyan-400/50 px-4 py-2 text-cyan-100 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <span className="font-bold text-cyan-300">
-                  เว้นรายการซ้ำในห้วงวันรับแจ้ง ±3 วัน (บัญชี+ISP เดียวกัน) {skippedWindowCount.toLocaleString("th-TH")} รายการ
+                  เว้นรายการซ้ำในรอบเดียวกัน (ห้วงวันรับแจ้ง ±3 วัน · บัญชี+ISP เดียวกัน) {skippedWindowCount.toLocaleString("th-TH")} รายการ
                 </span>{" "}
                 — เมื่อกดยืนยันออกหมาย ระบบจะติ๊ก &quot;ไม่ต้องขอ&quot; และใส่หมายเหตุ{" "}
                 <span className="font-semibold text-white">&quot;อยู่ในห้วงวันรับแจ้งที่ขอข้อมูลแล้ว&quot;</span> ให้อัตโนมัติ

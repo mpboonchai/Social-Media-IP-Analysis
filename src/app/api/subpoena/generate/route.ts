@@ -158,8 +158,8 @@ export async function POST(req: NextRequest) {
     const contactEmail = String(body.contact_email || "pct.asc.phone@cib.go.th").trim();
     const shouldUpdateStatus = body.update_status !== false;
 
-    // Batch generation policy defaults (per user requirements 1–6)
-    const splitByAccount = body.split_by_account !== false; // default true
+    // Batch generation policy defaults
+    const splitByAccount = body.split_by_account === true; // default false: pack up to 5 IPs per ISP letter
     const maxIpsPerLetter =
       typeof body.max_ips_per_letter === "number" && Number.isFinite(body.max_ips_per_letter)
         ? Math.max(1, Math.min(50, Math.floor(body.max_ips_per_letter)))
@@ -488,6 +488,10 @@ export async function POST(req: NextRequest) {
         ip: string;
         port: string;
         local_time: string;
+        account: string;
+        platform: string;
+        tpo_codes: string[];
+        inst_ids: string[];
       }>;
     }
 
@@ -523,10 +527,13 @@ export async function POST(req: NextRequest) {
         rawGroupMap.set(compositeKey, bucket);
       }
 
-      if (r.platform) bucket.platforms.add(String(r.platform));
+      const itemPlatform = r.platform ? String(r.platform) : "";
+      const itemTpos = splitUniqueTokens(r.tpo_code);
+      const itemInsts = splitUniqueTokens(r.inst_id);
+      if (itemPlatform) bucket.platforms.add(itemPlatform);
       if (accName) bucket.accounts.add(accName);
-      splitUniqueTokens(r.tpo_code).forEach((t) => bucket!.tpo_codes.add(t));
-      splitUniqueTokens(r.inst_id).forEach((ins) => bucket!.inst_ids.add(ins));
+      itemTpos.forEach((t) => bucket!.tpo_codes.add(t));
+      itemInsts.forEach((ins) => bucket!.inst_ids.add(ins));
 
       bucket.items.push({
         event_id: Number(r.id),
@@ -534,6 +541,10 @@ export async function POST(req: NextRequest) {
         ip: String(r.ip),
         port: r.port !== null && r.port !== undefined && Number(r.port) > 0 ? String(r.port) : "",
         local_time: String(r.local_time),
+        account: accName,
+        platform: itemPlatform,
+        tpo_codes: itemTpos,
+        inst_ids: itemInsts,
       });
     }
 
@@ -549,7 +560,7 @@ export async function POST(req: NextRequest) {
       return a.display_name.localeCompare(b.display_name, "th");
     });
 
-    // Split each (Account, ISP) group into letters of at most maxIpsPerLetter (Rule 3: default 5 IPs)
+    // Split each group into letters of at most maxIpsPerLetter (default 5 IPs)
     interface LetterChunk {
       group_key: string;
       account_name: string;
@@ -581,6 +592,10 @@ export async function POST(req: NextRequest) {
         event: SubpoenaEventItem;
         event_ids: number[];
         record_keys: string[];
+        accounts: Set<string>;
+        platforms: Set<string>;
+        tpo_codes: Set<string>;
+        inst_ids: Set<string>;
       }> = [];
       const slotIndex = new Map<string, number>();
 
@@ -588,29 +603,39 @@ export async function POST(req: NextRequest) {
         const sig = `${it.ip}|${it.port}|${it.local_time}`;
         const existingIdx = slotIndex.get(sig);
         if (existingIdx !== undefined) {
-          uniqueSlots[existingIdx].event_ids.push(it.event_id);
-          uniqueSlots[existingIdx].record_keys.push(it.record_key);
+          const sl = uniqueSlots[existingIdx];
+          sl.event_ids.push(it.event_id);
+          sl.record_keys.push(it.record_key);
+          if (it.account) sl.accounts.add(it.account);
+          if (it.platform) sl.platforms.add(it.platform);
+          it.tpo_codes.forEach((t) => sl.tpo_codes.add(t));
+          it.inst_ids.forEach((ins) => sl.inst_ids.add(ins));
         } else {
           slotIndex.set(sig, uniqueSlots.length);
           uniqueSlots.push({
             event: { ip: it.ip, port: it.port, local_time: it.local_time },
             event_ids: [it.event_id],
             record_keys: [it.record_key],
+            accounts: new Set(it.account ? [it.account] : []),
+            platforms: new Set(it.platform ? [it.platform] : []),
+            tpo_codes: new Set(it.tpo_codes),
+            inst_ids: new Set(it.inst_ids),
           });
         }
       }
 
       const totalParts = Math.max(1, Math.ceil(uniqueSlots.length / maxIpsPerLetter));
-      const platformsArr = Array.from(grp.platforms);
-      const accountsArr = Array.from(grp.accounts);
-      const tposArr = Array.from(grp.tpo_codes);
-      const instsArr = Array.from(grp.inst_ids);
 
       for (let p = 0; p < totalParts; p++) {
         const slice = uniqueSlots.slice(p * maxIpsPerLetter, (p + 1) * maxIpsPerLetter);
+        const slicePlatforms = Array.from(new Set(slice.flatMap((s) => Array.from(s.platforms))));
+        const sliceAccounts = Array.from(new Set(slice.flatMap((s) => Array.from(s.accounts))));
+        const sliceTpos = Array.from(new Set(slice.flatMap((s) => Array.from(s.tpo_codes))));
+        const sliceInsts = Array.from(new Set(slice.flatMap((s) => Array.from(s.inst_ids))));
+
         letterChunks.push({
           group_key: `${grp.account_key}::${grp.isp_key}::P${p + 1}`,
-          account_name: grp.account_name || accountsArr[0] || "",
+          account_name: grp.account_name || sliceAccounts.join(" / "),
           part_index: p + 1,
           part_total: totalParts,
           isp_key: grp.isp_key,
@@ -618,10 +643,10 @@ export async function POST(req: NextRequest) {
           display_name: grp.display_name,
           recipient: grp.recipient,
           address: grp.address,
-          platforms: platformsArr,
-          accounts: accountsArr,
-          tpo_codes: tposArr,
-          inst_ids: instsArr,
+          platforms: slicePlatforms,
+          accounts: sliceAccounts,
+          tpo_codes: sliceTpos,
+          inst_ids: sliceInsts,
           event_ids: slice.flatMap((s) => s.event_ids),
           record_keys: slice.flatMap((s) => s.record_keys),
           events: slice.map((s) => s.event),

@@ -117,8 +117,8 @@ export default function SubpoenaBatchModal({
   const [contactEmail, setContactEmail] = useState("pct.asc.phone@cib.go.th");
   const [updateStatus, setUpdateStatus] = useState(true);
 
-  // Batch splitting & duplicate rules (default ON per investigator rules)
-  const [splitByAccount, setSplitByAccount] = useState(true);
+  // Batch splitting & duplicate rules
+  const [splitByAccount, setSplitByAccount] = useState(false);
   const [maxIpsPerLetter, setMaxIpsPerLetter] = useState<number>(5);
   const [skipAlreadyRequested, setSkipAlreadyRequested] = useState(true);
   const [skipWindowDuplicates, setSkipWindowDuplicates] = useState(true);
@@ -376,7 +376,7 @@ export default function SubpoenaBatchModal({
                 {isAllFilteredMode
                   ? `โหมดเลือกทั้งหมดตามตัวกรอง (${(filterTotalCount ?? totalInput).toLocaleString("th-TH")} รายการ)`
                   : `เลือกไว้ ${recordKeys.length.toLocaleString("th-TH")} รายการ`}{" "}
-                · แยก 1 บัญชี / 1 ISP / สูงสุด {maxIpsPerLetter} IP ต่อฉบับ · รันเลขหนังสือต่อเนื่องอัตโนมัติ
+                · {splitByAccount ? "แยก 1 บัญชี / 1 ISP" : "รวมตาม 1 ISP"} / สูงสุด {maxIpsPerLetter} IP ต่อฉบับ · รันเลขหนังสือต่อเนื่องอัตโนมัติ
               </p>
             </div>
           </div>

@@ -41,10 +41,32 @@ interface GenerateBody {
   split_by_account?: boolean; // default true: 1 letter = 1 social account + 1 ISP
   max_ips_per_letter?: number; // default 5: max 5 IPs per letter
   skip_already_requested?: boolean; // default true: never re-request already requested items
+  skip_window_duplicates?: boolean; // default true: skip other IPs in the same reported_date ±3d window for the same (account, ISP)
   // Register Excel metadata (matching [ปอท.]สมุดคุมออกหมาย_.xlsx):
   register_request_type?: string; // default "ภายใน"
   register_request_unit?: string; // default "ปอท"
   register_responsible?: string; // default "ชัย"
+}
+
+const WINDOW_COVERED_NOTE = "อยู่ในห้วงวันรับแจ้งที่ขอข้อมูลแล้ว";
+
+function extractIsoDates(raw?: string | null): string[] {
+  const s = String(raw || "").trim();
+  if (!s) return [];
+  const out: string[] = [];
+  for (const m of s.matchAll(/\b(\d{4})-(\d{2})-(\d{2})\b/g)) {
+    out.push(`${m[1]}-${m[2]}-${m[3]}`);
+  }
+  for (const m of s.matchAll(/\b(\d{2})\/(\d{2})\/(\d{4})\b/g)) {
+    out.push(`${m[3]}-${m[2]}-${m[1]}`);
+  }
+  return out;
+}
+
+function isoDateToUtcMs(isoDate: string): number {
+  const m = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return NaN;
+  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
 }
 
 export interface SkippedRequestedItem {
@@ -143,6 +165,7 @@ export async function POST(req: NextRequest) {
         ? Math.max(1, Math.min(50, Math.floor(body.max_ips_per_letter)))
         : 5;
     const skipAlreadyRequested = body.skip_already_requested !== false; // default true
+    const skipWindowDuplicates = body.skip_window_duplicates !== false; // default true
 
     // Register Excel metadata
     const registerRequestType = String(body.register_request_type || "ภายใน").trim() || "ภายใน";
@@ -205,6 +228,7 @@ export async function POST(req: NextRequest) {
       const [rows] = await pool.query<mysql.RowDataPacket[]>(
         `SELECT e.id, LOWER(HEX(e.record_key)) AS record_key, e.platform, e.port,
                 DATE_FORMAT(e.event_local, '%Y-%m-%d %H:%i:%s') AS local_time,
+                COALESCE(e.reported_date, '') AS reported_date,
                 INET6_NTOA(e.ip_bin) AS ip,
                 COALESCE(e.tpo_code, '') AS tpo_code,
                 COALESCE(e.inst_id, '') AS inst_id,
@@ -235,6 +259,7 @@ export async function POST(req: NextRequest) {
       const [rows] = await pool.query<mysql.RowDataPacket[]>(
         `SELECT e.id, LOWER(HEX(e.record_key)) AS record_key, e.platform, e.port,
                 DATE_FORMAT(e.event_local, '%Y-%m-%d %H:%i:%s') AS local_time,
+                COALESCE(e.reported_date, '') AS reported_date,
                 INET6_NTOA(e.ip_bin) AS ip,
                 COALESCE(e.tpo_code, '') AS tpo_code,
                 COALESCE(e.inst_id, '') AS inst_id,
@@ -338,6 +363,8 @@ export async function POST(req: NextRequest) {
         skipped_no_ip_count: skippedNoIpCount,
         skipped_already_requested_count: skippedAlreadyRequested.length,
         skipped_already_requested: skippedAlreadyRequested.slice(0, 200),
+        skipped_window_count: 0,
+        updated_window_events: 0,
         truncated_by_limit: truncatedByLimit,
         total_letters: 0,
         updated_events: 0,
@@ -348,6 +375,136 @@ export async function POST(req: NextRequest) {
         register_rows: [],
         letters: [],
       });
+    }
+
+    // 4.5 Deduplicate within reported_date ±3 days per (Social Account + ISP)
+    const THREE_DAYS_MS = 3 * 86_400_000;
+    const windowCoveredEventIds: number[] = [];
+    let activePendingRows: mysql.RowDataPacket[] = pendingRows;
+
+    if (skipWindowDuplicates && pendingRows.length > 0) {
+      const involvedAccountIds = Array.from(
+        new Set(pendingRows.map((r) => Number(r.account_id)).filter((id) => Number.isFinite(id) && id > 0))
+      );
+
+      // Map: `${accWindowKey}::${ispKey}` -> UTC ms of already-requested events in DB
+      const dbCoveredEvMsMap = new Map<string, number[]>();
+      if (involvedAccountIds.length > 0) {
+        const [dbReqRows] = await pool.query<mysql.RowDataPacket[]>(
+          `SELECT e.account_id, e.local_time, e.network, e.owner
+           FROM ip_events e
+           JOIN ip_request_tracking t ON t.ip_event_id = e.id
+           WHERE e.account_id IN (?)
+             AND e.no_ip_data = 0
+             AND (
+               t.requested = 1
+               OR t.replied = 1
+               OR t.received = 1
+               OR TRIM(COALESCE(t.letter_number, '')) <> ''
+             )`,
+          [involvedAccountIds]
+        );
+        for (const dr of dbReqRows) {
+          const evIso = extractIsoDates(dr.local_time)[0];
+          const evMs = evIso ? isoDateToUtcMs(evIso) : NaN;
+          if (!Number.isFinite(evMs)) continue;
+          const dNet = String(dr.network || "").trim();
+          const dOwn = String(dr.owner || "").trim();
+          const dMatched = matchIspContact(contacts, dNet, dOwn);
+          const dIspKey = dMatched ? dMatched.provider_code : `RAW:${dNet || dOwn || "UNKNOWN"}`;
+          const key = `ID:${Number(dr.account_id)}::${dIspKey}`;
+          const arr = dbCoveredEvMsMap.get(key) || [];
+          arr.push(evMs);
+          dbCoveredEvMsMap.set(key, arr);
+        }
+      }
+
+      type AnnotatedPending = {
+        row: mysql.RowDataPacket;
+        accWindowKey: string;
+        ispKey: string;
+        evMs: number;
+        matchedRdMs: number | null;
+        diffToRdMs: number;
+      };
+
+      const annotated: AnnotatedPending[] = pendingRows.map((r) => {
+        const net = String(r.network || "").trim();
+        const own = String(r.owner || "").trim();
+        const matched = matchIspContact(contacts, net, own);
+        const ispKey = matched ? matched.provider_code : `RAW:${net || own || "UNKNOWN"}`;
+        const accId = Number(r.account_id) || 0;
+        const accName = String(r.account || "").trim() || "(ไม่ระบุบัญชี)";
+        const accWindowKey = accId > 0 ? `ID:${accId}` : `NAME:${accName.toLowerCase()}`;
+
+        const evIso = extractIsoDates(r.local_time)[0];
+        const evMs = evIso ? isoDateToUtcMs(evIso) : NaN;
+        const rdMsList = extractIsoDates(r.reported_date).map(isoDateToUtcMs).filter(Number.isFinite);
+
+        let matchedRdMs: number | null = null;
+        let diffToRdMs = Number.POSITIVE_INFINITY;
+        if (Number.isFinite(evMs) && rdMsList.length > 0) {
+          for (const rdMs of rdMsList) {
+            const diff = Math.abs(evMs - rdMs);
+            if (diff <= THREE_DAYS_MS && diff < diffToRdMs) {
+              diffToRdMs = diff;
+              matchedRdMs = rdMs;
+            }
+          }
+        }
+
+        return { row: r, accWindowKey, ispKey, evMs, matchedRdMs, diffToRdMs };
+      });
+
+      // Prefer exact reported_date matches first, then closest to reported_date, then chronological local_time
+      annotated.sort((a, b) => {
+        if (a.diffToRdMs !== b.diffToRdMs) return a.diffToRdMs - b.diffToRdMs;
+        const ta = String(a.row.local_time || "");
+        const tb = String(b.row.local_time || "");
+        if (ta !== tb) return ta.localeCompare(tb);
+        return Number(a.row.id) - Number(b.row.id);
+      });
+
+      const batchClaimedEvMsMap = new Map<string, number[]>();
+      const batchClaimedRdSet = new Set<string>();
+      const keptRows: mysql.RowDataPacket[] = [];
+
+      for (const item of annotated) {
+        if (item.matchedRdMs === null || !Number.isFinite(item.evMs)) {
+          keptRows.push(item.row);
+          continue;
+        }
+
+        const pairKey = `${item.accWindowKey}::${item.ispKey}`;
+        const rdWindowKey = `${pairKey}::${item.matchedRdMs}`;
+
+        const dbEvList = dbCoveredEvMsMap.get(pairKey) || [];
+        const coveredByDb = dbEvList.some((dbEvMs) => Math.abs(dbEvMs - item.matchedRdMs!) <= THREE_DAYS_MS);
+        const batchEvList = batchClaimedEvMsMap.get(pairKey) || [];
+        const coveredByBatch =
+          batchClaimedRdSet.has(rdWindowKey) ||
+          batchEvList.some((bEvMs) => Math.abs(bEvMs - item.matchedRdMs!) <= THREE_DAYS_MS);
+
+        if (coveredByDb || coveredByBatch) {
+          windowCoveredEventIds.push(Number(item.row.id));
+          continue;
+        }
+
+        keptRows.push(item.row);
+        batchClaimedRdSet.add(rdWindowKey);
+        batchEvList.push(item.evMs);
+        batchClaimedEvMsMap.set(pairKey, batchEvList);
+      }
+
+      // Restore chronological order for grouping into letters
+      keptRows.sort((a, b) => {
+        const ta = String(a.local_time || "");
+        const tb = String(b.local_time || "");
+        if (ta !== tb) return ta.localeCompare(tb);
+        return Number(a.id) - Number(b.id);
+      });
+
+      activePendingRows = keptRows;
     }
 
     // 5. Group by (Social Account + ISP) [Rules 1, 2, 4] then chunk by maxIpsPerLetter [Rule 3]
@@ -374,7 +531,7 @@ export async function POST(req: NextRequest) {
 
     const rawGroupMap = new Map<string, RawGroupBucket>();
 
-    for (const r of pendingRows) {
+    for (const r of activePendingRows) {
       const net = String(r.network || "").trim();
       const own = String(r.owner || "").trim();
       const matched = matchIspContact(contacts, net, own);
@@ -661,34 +818,62 @@ export async function POST(req: NextRequest) {
     let zipFilename: string | null = null;
     let registerExcelBase64: string | null = null;
     let registerExcelFilename: string | null = null;
+    let updatedWindowEvents = 0;
 
     if (mode === "commit" && zipOut) {
-      // Generate the copy-paste ready Excel register matching [ปอท.]สมุดคุมออกหมาย_.xlsx
-      const excelBuf = await generateSubpoenaRegisterWorkbook(registerRows, issueDate);
-      registerExcelFilename = `สมุดคุมออกหมาย_ปอท_${issueDate}_${startNum}-${endNum}.xlsx`;
-      registerExcelBase64 = excelBuf.toString("base64");
-      zipOut.file(registerExcelFilename, excelBuf);
+      if (results.length > 0) {
+        // Generate the copy-paste ready Excel register matching [ปอท.]สมุดคุมออกหมาย_.xlsx
+        const excelBuf = await generateSubpoenaRegisterWorkbook(registerRows, issueDate);
+        registerExcelFilename = `สมุดคุมออกหมาย_ปอท_${issueDate}_${startNum}-${endNum}.xlsx`;
+        registerExcelBase64 = excelBuf.toString("base64");
+        zipOut.file(registerExcelFilename, excelBuf);
 
-      // Include Email_Drafts_All_ISPs.txt inside the ZIP
-      const emailTxt = results
-        .map(
-          (r, idx) =>
-            `==================== [${idx + 1}] ${r.provider_name} (${r.letter_no}) ====================\n` +
-            `บัญชีโซเชียล: ${r.account_name || r.accounts.join(" / ")}\n` +
-            `ไฟล์แนบ: ${r.docx_filename}\n` +
-            `To: ${r.email.to || "(โปรดระบุอีเมลปลายทาง)"}\n` +
-            `CC: ${r.email.cc || "-"}\n` +
-            `Subject: ${r.email.subject}\n\n` +
-            `${r.email.body}\n`
-        )
-        .join("\n\n");
-      zipOut.file("Email_Drafts_All_ISPs.txt", emailTxt);
+        // Include Email_Drafts_All_ISPs.txt inside the ZIP
+        const emailTxt = results
+          .map(
+            (r, idx) =>
+              `==================== [${idx + 1}] ${r.provider_name} (${r.letter_no}) ====================\n` +
+              `บัญชีโซเชียล: ${r.account_name || r.accounts.join(" / ")}\n` +
+              `ไฟล์แนบ: ${r.docx_filename}\n` +
+              `To: ${r.email.to || "(โปรดระบุอีเมลปลายทาง)"}\n` +
+              `CC: ${r.email.cc || "-"}\n` +
+              `Subject: ${r.email.subject}\n\n` +
+              `${r.email.body}\n`
+          )
+          .join("\n\n");
+        zipOut.file("Email_Drafts_All_ISPs.txt", emailTxt);
 
-      const zipBuf = await zipOut.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
-      zipBase64 = zipBuf.toString("base64");
-      zipFilename = `Subpoena_Batch_${issueDate}_${startNum}-${endNum}_${results.length}Letters.zip`;
+        const zipBuf = await zipOut.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+        zipBase64 = zipBuf.toString("base64");
+        zipFilename = `Subpoena_Batch_${issueDate}_${startNum}-${endNum}_${results.length}Letters.zip`;
+      }
 
-      if (totalDbUpdated > 0) {
+      if (shouldUpdateStatus && windowCoveredEventIds.length > 0) {
+        const CHUNK = 300;
+        for (let i = 0; i < windowCoveredEventIds.length; i += CHUNK) {
+          const batchIds = windowCoveredEventIds.slice(i, i + CHUNK);
+          const placeholders = batchIds.map(() => "(?, 1, ?)").join(", ");
+          const params: Array<number | string> = [];
+          for (const eid of batchIds) {
+            params.push(eid, WINDOW_COVERED_NOTE);
+          }
+          await pool.query(
+            `INSERT INTO ip_request_tracking (ip_event_id, no_ip_request_needed, result)
+             VALUES ${placeholders}
+             ON DUPLICATE KEY UPDATE
+               no_ip_request_needed = 1,
+               result = IF(
+                 result IS NULL OR result = '',
+                 VALUES(result),
+                 IF(LOCATE(?, result) > 0, result, CONCAT(result, ' | ', VALUES(result)))
+               )`,
+            [...params, WINDOW_COVERED_NOTE]
+          );
+          updatedWindowEvents += batchIds.length;
+        }
+      }
+
+      if (totalDbUpdated > 0 || updatedWindowEvents > 0) {
         invalidateEventsStatsCache();
       }
     }
@@ -705,10 +890,12 @@ export async function POST(req: NextRequest) {
       split_by_account: splitByAccount,
       max_ips_per_letter: maxIpsPerLetter,
       total_input: eventRows.length,
-      total_selected: pendingRows.length,
+      total_selected: activePendingRows.length,
       skipped_no_ip_count: skippedNoIpCount,
       skipped_already_requested_count: skippedAlreadyRequested.length,
       skipped_already_requested: skippedAlreadyRequested.slice(0, 200),
+      skipped_window_count: windowCoveredEventIds.length,
+      updated_window_events: updatedWindowEvents,
       truncated_by_limit: truncatedByLimit,
       total_letters: results.length,
       updated_events: totalDbUpdated,

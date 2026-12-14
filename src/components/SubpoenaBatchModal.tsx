@@ -121,6 +121,7 @@ export default function SubpoenaBatchModal({
   const [splitByAccount, setSplitByAccount] = useState(true);
   const [maxIpsPerLetter, setMaxIpsPerLetter] = useState<number>(5);
   const [skipAlreadyRequested, setSkipAlreadyRequested] = useState(true);
+  const [skipWindowDuplicates, setSkipWindowDuplicates] = useState(true);
 
   // Register Excel metadata (matching [ปอท.]สมุดคุมออกหมาย_.xlsx)
   const [registerRequestType, setRegisterRequestType] = useState("ภายใน");
@@ -140,6 +141,7 @@ export default function SubpoenaBatchModal({
   // Duplicate already-requested popup alert state (Rule 5)
   const [skippedAlreadyList, setSkippedAlreadyList] = useState<SkippedRequestedItem[]>([]);
   const [skippedAlreadyCount, setSkippedAlreadyCount] = useState(0);
+  const [skippedWindowCount, setSkippedWindowCount] = useState(0);
   const [duplicatePopupOpen, setDuplicatePopupOpen] = useState(false);
 
   // Expanded email previews (collapse by default when > 8 letters for snappy UX)
@@ -147,6 +149,7 @@ export default function SubpoenaBatchModal({
 
   const [committedInfo, setCommittedInfo] = useState<{
     updated_events: number;
+    updated_window_events: number;
     zip_filename: string | null;
     zip_base64: string | null;
     register_excel_filename: string | null;
@@ -162,6 +165,7 @@ export default function SubpoenaBatchModal({
     split?: boolean;
     maxIps?: number;
     skipReq?: boolean;
+    skipWin?: boolean;
   }) {
     if (!hasSelection) return;
     setLoading(true);
@@ -186,6 +190,7 @@ export default function SubpoenaBatchModal({
           split_by_account: overrides?.split ?? splitByAccount,
           max_ips_per_letter: overrides?.maxIps ?? maxIpsPerLetter,
           skip_already_requested: overrides?.skipReq ?? skipAlreadyRequested,
+          skip_window_duplicates: overrides?.skipWin ?? skipWindowDuplicates,
           register_request_type: registerRequestType,
           register_request_unit: registerRequestUnit,
           register_responsible: registerResponsible,
@@ -209,6 +214,7 @@ export default function SubpoenaBatchModal({
       const skipCount = Number(body.skipped_already_requested_count || 0);
       setSkippedAlreadyCount(skipCount);
       setSkippedAlreadyList(body.skipped_already_requested || []);
+      setSkippedWindowCount(Number(body.skipped_window_count || 0));
       if (skipCount > 0 && !overrides) {
         setDuplicatePopupOpen(true);
       }
@@ -282,6 +288,7 @@ export default function SubpoenaBatchModal({
           split_by_account: splitByAccount,
           max_ips_per_letter: maxIpsPerLetter,
           skip_already_requested: skipAlreadyRequested,
+          skip_window_duplicates: skipWindowDuplicates,
           register_request_type: registerRequestType,
           register_request_unit: registerRequestUnit,
           register_responsible: registerResponsible,
@@ -295,8 +302,10 @@ export default function SubpoenaBatchModal({
       setLetters(body.letters || []);
       setRegisterRows(body.register_rows || []);
       setEndNumber(body.end_number ? Number(body.end_number) : null);
+      setSkippedWindowCount(Number(body.skipped_window_count || 0));
       setCommittedInfo({
         updated_events: Number(body.updated_events || 0),
+        updated_window_events: Number(body.updated_window_events || 0),
         zip_filename: body.zip_filename || null,
         zip_base64: body.zip_base64 || null,
         register_excel_filename: body.register_excel_filename || null,
@@ -431,12 +440,38 @@ export default function SubpoenaBatchModal({
               <span>ตัดรายการที่เคยขอแล้วอัตโนมัติ (ไม่ขอซ้ำ)</span>
             </label>
 
+            <label className="inline-flex items-center gap-1.5 text-cyan-200 font-semibold cursor-pointer">
+              <input
+                type="checkbox"
+                checked={skipWindowDuplicates}
+                onChange={(e) => {
+                  const v = e.target.checked;
+                  setSkipWindowDuplicates(v);
+                  loadPreview({ start: Number(startNumber) || undefined, skipWin: v });
+                }}
+                className="accent-cyan-400 w-3.5 h-3.5"
+              />
+              <span>เว้นช่วงวันรับแจ้ง ±3 วัน ที่ขอ ISP เดียวกันแล้ว</span>
+            </label>
+
             {displayRange && (
               <span className="ml-auto px-2.5 py-1 rounded-lg bg-[#05112b] border border-[#ffd000]/50 font-mono text-[11px] font-bold text-[#ffd000]">
                 รันเลข: {displayRange} ({letters.length} ฉบับ)
               </span>
             )}
           </div>
+
+          {skippedWindowCount > 0 && (
+            <div className="rounded-xl bg-cyan-950/70 border border-cyan-400/50 px-4 py-2 text-cyan-100 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span className="font-bold text-cyan-300">
+                  เว้นรายการซ้ำในห้วงวันรับแจ้ง ±3 วัน (บัญชี+ISP เดียวกัน) {skippedWindowCount.toLocaleString("th-TH")} รายการ
+                </span>{" "}
+                — เมื่อกดยืนยันออกหมาย ระบบจะติ๊ก &quot;ไม่ต้องขอ&quot; และใส่หมายเหตุ{" "}
+                <span className="font-semibold text-white">&quot;อยู่ในห้วงวันรับแจ้งที่ขอข้อมูลแล้ว&quot;</span> ให้อัตโนมัติ
+              </div>
+            </div>
+          )}
 
           {/* Already-Requested Warning Strip (Rule 5) */}
           {skippedAlreadyCount > 0 && (
@@ -626,7 +661,9 @@ export default function SubpoenaBatchModal({
                   <div className="text-[11px] text-emerald-200/90">
                     {committedInfo.updated_events > 0
                       ? `อัปเดตสถานะ "ขอข้อมูลแล้ว" + เลขหนังสือลงฐานข้อมูลแล้ว ${committedInfo.updated_events} รายการ`
-                      : "ไม่ได้แก้ไขสถานะในฐานข้อมูล (โหมดสร้างไฟล์อย่างเดียว)"}
+                      : "ไม่ได้แก้ไขสถานะการขอข้อมูลในฐานข้อมูล"}
+                    {committedInfo.updated_window_events > 0 &&
+                      ` · บันทึก "ไม่ต้องขอ (อยู่ในห้วงวันรับแจ้งที่ขอข้อมูลแล้ว)" อีก ${committedInfo.updated_window_events} รายการ`}
                   </div>
                 </div>
               </div>
@@ -897,17 +934,23 @@ export default function SubpoenaBatchModal({
             </button>
             <button
               type="button"
-              disabled={loading || committing || letters.length === 0}
+              disabled={loading || committing || (letters.length === 0 && skippedWindowCount === 0)}
               onClick={handleCommit}
               className="px-4 py-2 rounded-lg bg-[#ffd000] hover:bg-[#eab308] text-[#05112b] font-bold flex items-center gap-1.5 disabled:opacity-50"
             >
               {committing ? (
                 <>
-                  <Loader2 className="w-4 h-4 animate-spin" /> กำลังสร้าง {letters.length} ฉบับ + สมุดคุม Excel...
+                  <Loader2 className="w-4 h-4 animate-spin" />{" "}
+                  {letters.length > 0
+                    ? `กำลังสร้าง ${letters.length} ฉบับ + สมุดคุม Excel...`
+                    : `กำลังบันทึกหมายเหตุ ${skippedWindowCount} รายการ...`}
                 </>
               ) : (
                 <>
-                  <Download className="w-4 h-4" /> ออกหมายเรียกทั้งหมด ({letters.length} ฉบับ) + สมุดคุม Excel
+                  <Download className="w-4 h-4" />{" "}
+                  {letters.length > 0
+                    ? `ออกหมายเรียกทั้งหมด (${letters.length} ฉบับ) + สมุดคุม Excel`
+                    : `บันทึกหมายเหตุในห้วงวันรับแจ้ง (${skippedWindowCount} รายการ)`}
                 </>
               )}
             </button>

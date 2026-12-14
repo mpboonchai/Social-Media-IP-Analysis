@@ -113,9 +113,9 @@ export default function SubpoenaBatchModal({
     "การกระทำความผิดเกี่ยวกับการฉ้อโกงทางออนไลน์ (หลอกลวงขายสินค้า/บริการทางออนไลน์)"
   );
   const [contactName, setContactName] = useState("ร้อยตำรวจเอก บุญชัย ถิรภัทรไพบูลย์");
-  const [contactPosition, setContactPosition] = useState("รองสารวัตร กก.2 บก.ปอท.");
+  const [contactPosition, setContactPosition] = useState("สารวัตร กก.2 บก.ปอท.");
   const [contactPhone, setContactPhone] = useState("0874427676");
-  const [contactEmail, setContactEmail] = useState("pct.asc.phone@cib.go.th");
+  const [contactEmail, setContactEmail] = useState("tcsd2@cib.go.th");
   const [updateStatus, setUpdateStatus] = useState(true);
 
   // Batch splitting & duplicate rules

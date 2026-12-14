@@ -153,9 +153,9 @@ export async function POST(req: NextRequest) {
       body.case_summary || "การกระทำความผิดเกี่ยวกับการฉ้อโกงทางออนไลน์ (หลอกลวงขายสินค้า/บริการทางออนไลน์)"
     ).trim();
     const contactName = String(body.contact_name || "ร้อยตำรวจเอก บุญชัย ถิรภัทรไพบูลย์").trim();
-    const contactPosition = String(body.contact_position || "รองสารวัตร กก.2 บก.ปอท.").trim();
+    const contactPosition = String(body.contact_position || "สารวัตร กก.2 บก.ปอท.").trim();
     const contactPhone = String(body.contact_phone || "0874427676").trim();
-    const contactEmail = String(body.contact_email || "pct.asc.phone@cib.go.th").trim();
+    const contactEmail = String(body.contact_email || "tcsd2@cib.go.th").trim();
     const shouldUpdateStatus = body.update_status !== false;
 
     // Batch generation policy defaults

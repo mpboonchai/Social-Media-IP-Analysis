@@ -285,7 +285,30 @@ export function renderEmailDraft(opts: {
   const issueThai = formatThaiDateLong(opts.issue_date);
   const ipList = lang === "EN" ? formatEventLinesEn(opts.events) : formatEventLinesThai(opts.events);
 
-  // Use custom verified template stored in isp_contacts (NT, AIS, TRUE/DTAC, True Internet)
+  const isNt =
+    c?.provider_code === "ISP005" ||
+    c?.provider_code === "ISP034" ||
+    /\b(national telecom|tot|nt)\b/i.test(c?.provider_name || opts.fallbackName || "");
+
+  if (isNt) {
+    return {
+      to: "complaint@ntplc.co.th",
+      cc: c?.email_cc || "",
+      subject: `ขอความอนุเคราะห์ตรวจสอบข้อมูลผู้ใช้บริการ IP Address ตามหมายเรียกพยานเอกสาร ที่ ${opts.letter_no}`,
+      body:
+        `เรียน กรรมการผู้จัดการ บริษัท ทีโอที จำกัด (มหาชน)\n\n` +
+        `ด้วย ฝ่ายแพลตฟอร์ม ด้านต่อต้านการฉ้อโกงออนไลน์ (ANTI CYBER SCAM CENTER) กองกำกับการ 2 กองบังคับการปราบปรามการกระทำความผิดเกี่ยวกับอาชญากรรมทางเทคโนโลยี (กก.2 บก.ปอท.) อยู่ระหว่างสืบสวนสอบสวนคดีเกี่ยวกับ${opts.case_summary}\n\n` +
+        `จึงใคร่ขอความอนุเคราะห์บริษัทตรวจสอบข้อมูลผู้ใช้บริการหมายเลข IP Address ตามหมายเรียกพยานเอกสาร ที่ ${opts.letter_no} ลงวันที่ ${issueThai} ดังนี้\n\n` +
+        `รายละเอียดการใช้งานตามเวลาประเทศไทย (UTC+07:00) มีดังนี้\n${ipList}\n\n` +
+        `URL หรือ IP ปลายทาง: ${opts.destination}\n\n` +
+        `ตามรายละเอียดในเอกสารแนบ\n\n` +
+        `ขอแสดงความนับถือ\n\n` +
+        `${opts.contact_name}\n${opts.contact_position}\nโทร. ${opts.contact_phone}\nอีเมล: ${opts.contact_email}`,
+      language: "TH",
+    };
+  }
+
+  // Use custom verified template stored in isp_contacts (AIS, TRUE/DTAC, True Internet, etc.)
   if (c?.email_body_template && c.email_body_template.trim().length > 20) {
     const subject = (c.email_subject_template || `ขอความร่วมมือตรวจสอบรายละเอียดการเชื่อมต่ออินเตอร์เน็ต IP Address (${opts.letter_no})`)
       .replace(/\{\{LETTER_NO\}\}/g, opts.letter_no)

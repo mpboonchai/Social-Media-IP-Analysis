@@ -7,7 +7,7 @@ import { invalidateEventsStatsCache } from "@/lib/events-cache";
 const EXPIRED_WHERE = `
   e.no_ip_data = 0
   AND e.event_local IS NOT NULL
-  AND DATEDIFF(CURDATE(), DATE(e.event_local)) > 90
+  AND DATEDIFF(DATE(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+07:00')), DATE(e.event_local)) > 90
   AND (
     t.ip_event_id IS NULL
     OR (
@@ -28,7 +28,7 @@ export async function GET() {
   const pool = getPool();
   const [rows] = await pool.query<mysql.RowDataPacket[]>(
     `SELECT COUNT(*) AS pending_expired_count,
-            DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 90 DAY), '%Y-%m-%d') AS cutoff_date
+            DATE_FORMAT(DATE_SUB(DATE(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+07:00')), INTERVAL 90 DAY), '%Y-%m-%d') AS cutoff_date
      FROM ip_events e
      LEFT JOIN ip_request_tracking t ON t.ip_event_id = e.id
      WHERE ${EXPIRED_WHERE}`

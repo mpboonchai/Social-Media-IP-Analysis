@@ -59,6 +59,18 @@ interface SkippedRequestedItem {
   status_label: string;
 }
 
+interface SkippedWindowItem {
+  record_key: string;
+  ip: string;
+  port: string;
+  local_time: string;
+  reported_date: string;
+  account: string;
+  platform: string;
+  provider_name: string;
+  skip_reason: string;
+}
+
 interface RegisterPreviewRow {
   seq_no: number;
   provider_name: string;
@@ -143,6 +155,8 @@ export default function SubpoenaBatchModal({
   const [skippedAlreadyList, setSkippedAlreadyList] = useState<SkippedRequestedItem[]>([]);
   const [skippedAlreadyCount, setSkippedAlreadyCount] = useState(0);
   const [skippedWindowCount, setSkippedWindowCount] = useState(0);
+  const [skippedWindowList, setSkippedWindowList] = useState<SkippedWindowItem[]>([]);
+  const [windowPopupOpen, setWindowPopupOpen] = useState(false);
   const [duplicatePopupOpen, setDuplicatePopupOpen] = useState(false);
 
   // Expanded email previews (collapse by default when > 8 letters for snappy UX)
@@ -232,6 +246,7 @@ export default function SubpoenaBatchModal({
       setSkippedAlreadyCount(skipCount);
       setSkippedAlreadyList(body.skipped_already_requested || []);
       setSkippedWindowCount(Number(body.skipped_window_count || 0));
+      setSkippedWindowList(body.skipped_window_items || []);
       if (skipCount > 0 && !overrides) {
         setDuplicatePopupOpen(true);
       }
@@ -634,6 +649,15 @@ export default function SubpoenaBatchModal({
                 — เมื่อกดยืนยันออกหมาย ระบบจะติ๊ก &quot;ไม่ต้องขอ&quot; และใส่หมายเหตุ{" "}
                 <span className="font-semibold text-white">&quot;อยู่ในห้วงวันรับแจ้งที่ขอข้อมูลแล้ว&quot;</span> ให้อัตโนมัติ
               </div>
+              {skippedWindowList.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setWindowPopupOpen(true)}
+                  className="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/50 text-cyan-200 font-bold shrink-0"
+                >
+                  ดูรายการที่ถูกคัดออก ({skippedWindowCount.toLocaleString("th-TH")})
+                </button>
+              )}
             </div>
           )}
 
@@ -1267,6 +1291,80 @@ export default function SubpoenaBatchModal({
                   className="px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#05112b] font-bold"
                 >
                   ตกลง
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Pop-up Modal: Window-Excluded Items & Reasons */}
+        {windowPopupOpen && skippedWindowList.length > 0 && (
+          <div className="fixed inset-0 z-[65] bg-black/75 flex items-center justify-center p-4">
+            <div className="w-full max-w-4xl max-h-[82vh] rounded-2xl bg-[#071638] border-2 border-cyan-400 shadow-2xl flex flex-col overflow-hidden">
+              <div className="px-4 py-3 bg-cyan-950/80 border-b border-cyan-400/50 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-cyan-200 font-bold text-sm">
+                  <ShieldAlert className="w-5 h-5 text-cyan-400 shrink-0" />
+                  <span>รายการที่ถูกคัดออกตามเงื่อนไขห้วงวันรับแจ้ง ±3 วัน ({skippedWindowCount} รายการ)</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setWindowPopupOpen(false)}
+                  className="p-1 rounded hover:bg-cyan-900/60 text-cyan-200"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="p-4 space-y-3 overflow-y-auto flex-1 text-xs">
+                <p className="text-cyan-100/90">
+                  รายการด้านล่างถูกคัดออกจากการออกหมายรอบนี้ (และจะถูกบันทึกเป็น &quot;ไม่ต้องขอ — อยู่ในห้วงวันรับแจ้งที่ขอข้อมูลแล้ว&quot; เมื่อกดยืนยัน):
+                </p>
+                <div className="rounded-xl border border-[#1d3a78] overflow-hidden">
+                  <div className="max-h-96 overflow-y-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead className="bg-[#05112b] text-cyan-300 sticky top-0">
+                        <tr>
+                          <th className="px-2.5 py-2 border-b border-[#1d3a78]">#</th>
+                          <th className="px-2.5 py-2 border-b border-[#1d3a78]">IP</th>
+                          <th className="px-2.5 py-2 border-b border-[#1d3a78]">วันเวลา (UTC+7)</th>
+                          <th className="px-2.5 py-2 border-b border-[#1d3a78]">วันรับแจ้ง</th>
+                          <th className="px-2.5 py-2 border-b border-[#1d3a78]">บัญชีโซเชียล</th>
+                          <th className="px-2.5 py-2 border-b border-[#1d3a78]">ISP</th>
+                          <th className="px-2.5 py-2 border-b border-[#1d3a78]">เหตุผลที่คัดออก</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#142a57]">
+                        {skippedWindowList.map((it, idx) => (
+                          <tr key={it.record_key + idx} className="hover:bg-[#0c2252]">
+                            <td className="px-2.5 py-1.5 text-slate-400 font-mono">{idx + 1}</td>
+                            <td className="px-2.5 py-1.5 text-[#ffd000] font-mono">
+                              {it.ip}
+                              {it.port ? `:${it.port}` : ""}
+                            </td>
+                            <td className="px-2.5 py-1.5 text-slate-200 font-mono whitespace-nowrap">
+                              {it.local_time}
+                            </td>
+                            <td className="px-2.5 py-1.5 text-slate-300 font-mono whitespace-nowrap">
+                              {it.reported_date || "—"}
+                            </td>
+                            <td className="px-2.5 py-1.5 text-sky-200 max-w-[160px] truncate" title={it.account}>
+                              {it.account || "—"}
+                            </td>
+                            <td className="px-2.5 py-1.5 text-emerald-300">{it.provider_name}</td>
+                            <td className="px-2.5 py-1.5 text-amber-300 font-semibold">{it.skip_reason}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+              <div className="px-4 py-3 bg-[#05112b] border-t border-[#1d3a78] flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setWindowPopupOpen(false)}
+                  className="px-4 py-1.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-[#05112b] font-bold"
+                >
+                  ปิดหน้าต่าง
                 </button>
               </div>
             </div>

@@ -97,6 +97,18 @@ export interface SkippedRequestedItem {
   status_label: string;
 }
 
+export interface SkippedWindowItem {
+  record_key: string;
+  ip: string;
+  port: string;
+  local_time: string;
+  reported_date: string;
+  account: string;
+  platform: string;
+  provider_name: string;
+  skip_reason: string;
+}
+
 async function getNextSuggestedLetterNumber(pool: mysql.Pool, prefix: string): Promise<number> {
   const escapedPrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const [rows] = await pool.query<mysql.RowDataPacket[]>(
@@ -380,6 +392,7 @@ export async function POST(req: NextRequest) {
         skipped_already_requested_count: skippedAlreadyRequested.length,
         skipped_already_requested: skippedAlreadyRequested.slice(0, 200),
         skipped_window_count: 0,
+        skipped_window_items: [],
         updated_window_events: 0,
         truncated_by_limit: truncatedByLimit,
         total_letters: 0,
@@ -394,10 +407,27 @@ export async function POST(req: NextRequest) {
     }
 
     // 4.5 Deduplicate within reported_date ±3 days per (Social Account + ISP) within the current batch
-    // Special rule for AIS Mobile (AWN): link all reported_dates of each social account, pick up to 3 items per (rd ± 3d) window >= 1 hour apart.
+    // Special rule for AIS Mobile (AWN) & TRUE/DTAC Mobile: link all reported_dates of each social account, pick up to 3 items per (rd ± 3d) window >= 1 hour apart.
     const THREE_DAYS_MS = 3 * 86_400_000;
     const ONE_HOUR_MS = 3_600_000;
     const windowCoveredEventIds: number[] = [];
+    const skippedWindowItems: SkippedWindowItem[] = [];
+    const pushSkippedWindowItem = (r: mysql.RowDataPacket, skipReason: string) => {
+      const net = String(r.network || "").trim();
+      const own = String(r.owner || "").trim();
+      const matched = matchIspContact(contacts, net, own);
+      skippedWindowItems.push({
+        record_key: String(r.record_key),
+        ip: String(r.ip),
+        port: r.port !== null && r.port !== undefined && Number(r.port) > 0 ? String(r.port) : "",
+        local_time: String(r.local_time),
+        reported_date: String(r.reported_date || ""),
+        account: String(r.account || ""),
+        platform: String(r.platform || ""),
+        provider_name: matched ? matched.provider_name : net || own || "ไม่ระบุผู้ให้บริการ",
+        skip_reason: skipReason,
+      });
+    };
     let activePendingRows: mysql.RowDataPacket[] = pendingRows;
 
     if (pendingRows.length > 0) {
@@ -497,6 +527,7 @@ export async function POST(req: NextRequest) {
 
           if (coveredByBatch) {
             windowCoveredEventIds.push(Number(item.row.id));
+            pushSkippedWindowItem(item.row, "อยู่ในห้วงวันรับแจ้ง ±3 วันเดียวกับรายการที่เลือกแล้ว");
             continue;
           }
 
@@ -544,6 +575,7 @@ export async function POST(req: NextRequest) {
 
           const selectedIds = new Set<number>();
           const inAnyWindowIds = new Set<number>();
+          const rejectedTooCloseIds = new Set<number>();
 
           for (const rdMs of rdMsList) {
             const candidates = items.filter(
@@ -574,6 +606,8 @@ export async function POST(req: NextRequest) {
               if (farEnough) {
                 pickedInWindow.push(c);
                 selectedIds.add(c.id);
+              } else {
+                rejectedTooCloseIds.add(c.id);
               }
             }
           }
@@ -583,6 +617,10 @@ export async function POST(req: NextRequest) {
               keptAisMobileRows.push(it.row);
             } else if (skipWindowDuplicates) {
               windowCoveredEventIds.push(it.id);
+              const reason = rejectedTooCloseIds.has(it.id)
+                ? "เวลาห่างจากรายการที่เลือกไม่ถึง 1 ชั่วโมง (ในห้วงวันรับแจ้ง ±3 วัน)"
+                : "เกิน 3 รายการในห้วงวันรับแจ้ง ±3 วัน ของบัญชีนี้";
+              pushSkippedWindowItem(it.row, reason);
             } else {
               keptAisMobileRows.push(it.row);
             }
@@ -1038,6 +1076,7 @@ export async function POST(req: NextRequest) {
       skipped_already_requested_count: skippedAlreadyRequested.length,
       skipped_already_requested: skippedAlreadyRequested.slice(0, 200),
       skipped_window_count: windowCoveredEventIds.length,
+      skipped_window_items: skippedWindowItems.slice(0, 300),
       updated_window_events: updatedWindowEvents,
       truncated_by_limit: truncatedByLimit,
       total_letters: results.length,

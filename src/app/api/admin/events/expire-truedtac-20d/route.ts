@@ -13,7 +13,7 @@ const NOTE_TEXT = "TRUE/DTAC ข้อมูลเกิน 20 วัน";
 const TRUE_DTAC_MOBILE_WHERE = `
   e.no_ip_data = 0
   AND e.event_local IS NOT NULL
-  AND DATEDIFF(CURDATE(), DATE(e.event_local)) > 20
+  AND DATEDIFF(DATE(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+07:00')), DATE(e.event_local)) > 20
   AND UPPER(CONCAT_WS(' ', COALESCE(r.network_name, ''), COALESCE(r.owner_name, '')))
       REGEXP 'TRUEMOVE|TRUE MOVE|REALMOVE|DTAC-MOBILE|DTAC.*MOBILE|DTAC.*TRINET|TRINET'
   AND (
@@ -37,7 +37,7 @@ export async function GET() {
   const pool = getPool();
   const [rows] = await pool.query<mysql.RowDataPacket[]>(
     `SELECT COUNT(*) AS pending_expired_count,
-            DATE_FORMAT(DATE_SUB(CURDATE(), INTERVAL 20 DAY), '%Y-%m-%d') AS cutoff_date
+            DATE_FORMAT(DATE_SUB(DATE(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+07:00')), INTERVAL 20 DAY), '%Y-%m-%d') AS cutoff_date
      FROM ip_events e
      JOIN rdap_networks r ON r.id = e.rdap_network_id
      LEFT JOIN ip_request_tracking t ON t.ip_event_id = e.id

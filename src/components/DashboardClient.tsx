@@ -230,6 +230,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
   const [reportedTo, setReportedTo] = useState("");
   const [scammerOnly, setScammerOnly] = useState(false);
   const [caseWindowOnly, setCaseWindowOnly] = useState(false);
+  const [trueDtacWithin20d, setTrueDtacWithin20d] = useState(false);
 
   // Sorting & Excel-style ALL-column filters
   const [sortBy, setSortBy] = useState("id");
@@ -316,6 +317,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
           reportedTo,
           scammerOnly,
           caseWindowOnly,
+          trueDtacWithin20d,
           colFilters,
         });
         const canSkipStats = !forceFull && lastFilterKeyRef.current === filterKey && lastFilterKeyRef.current !== "";
@@ -344,6 +346,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
           ...(reportedTo ? { reported_to: reportedTo } : {}),
           ...(scammerOnly ? { scammer_only: "true" } : {}),
           ...(caseWindowOnly ? { case_window_only: "true" } : {}),
+          ...(trueDtacWithin20d ? { true_dtac_within_20d: "true" } : {}),
           ...colParams,
         });
         const res = await fetch(`/api/events?${qs.toString()}`, { cache: "no-store" });
@@ -396,6 +399,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
       reportedTo,
       scammerOnly,
       caseWindowOnly,
+      trueDtacWithin20d,
       colFilters,
     ]
   );
@@ -435,6 +439,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
         ...(reportedTo ? { reported_to: reportedTo } : {}),
         ...(scammerOnly ? { scammer_only: "true" } : {}),
         ...(caseWindowOnly ? { case_window_only: "true" } : {}),
+        ...(trueDtacWithin20d ? { true_dtac_within_20d: "true" } : {}),
         ...colParams,
       });
       const res = await fetch(`/api/events?${qs.toString()}`, { cache: "no-store" });
@@ -475,6 +480,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
     reportedTo,
     scammerOnly,
     caseWindowOnly,
+    trueDtacWithin20d,
   ]);
 
   useEffect(() => {
@@ -613,6 +619,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
       ...(reportedTo ? { reported_to: reportedTo } : {}),
       ...(scammerOnly ? { scammer_only: "true" } : {}),
       ...(caseWindowOnly ? { case_window_only: "true" } : {}),
+      ...(trueDtacWithin20d ? { true_dtac_within_20d: "true" } : {}),
       ...colParams,
     });
   }
@@ -658,6 +665,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
             date_to: dateTo || undefined,
             scammer_only: scammerOnly,
             case_window_only: caseWindowOnly,
+            true_dtac_within_20d: trueDtacWithin20d,
           },
         }),
       });
@@ -1499,6 +1507,21 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
               />
               <span>🛡️ ซ่อน Cloud/VPN/ตปท. (เฉพาะมือถือ+เน็ตบ้านไทย)</span>
             </label>
+            <label
+              className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-sky-950/60 border border-sky-400/50 text-sky-200 cursor-pointer text-xs font-medium"
+              title="กรองเฉพาะเครือข่ายมือถือ TRUE / DTAC ที่วันเกิดเหตุยังไม่เกิน 20 วัน (ยังไม่หมดอายุ 20 วัน)"
+            >
+              <input
+                type="checkbox"
+                checked={trueDtacWithin20d}
+                onChange={(e) => {
+                  setOffset(0);
+                  setTrueDtacWithin20d(e.target.checked);
+                }}
+                className="accent-sky-400"
+              />
+              <span>📱 TRUE/DTAC ที่ยังไม่เกิน 20 วัน</span>
+            </label>
             <button
               onClick={() => {
                 setOffset(0);
@@ -1516,6 +1539,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
                 setReportedTo("");
                 setScammerOnly(false);
                 setCaseWindowOnly(false);
+                setTrueDtacWithin20d(false);
                 setColFilters(EMPTY_COL_FILTERS);
               }}
               className="ml-auto px-3 py-1.5 rounded-lg bg-[#0f2454] hover:bg-[#163475] border border-[#244894] text-xs text-blue-100"

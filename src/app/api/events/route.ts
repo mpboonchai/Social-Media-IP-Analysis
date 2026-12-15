@@ -54,6 +54,7 @@ export async function GET(req: NextRequest) {
   const reportedTo = (sp.get("reported_to") || "").trim();
   const scammerOnly = sp.get("scammer_only") === "true";
   const caseWindowOnly = sp.get("case_window_only") === "true";
+  const trueDtacWithin20d = sp.get("true_dtac_within_20d") === "true";
 
   // Excel-style multi-value column filters (delimited by "||") — ALL columns
   const colLocalDate = parseCsvParam(sp.get("col_local_date"));
@@ -132,6 +133,12 @@ export async function GET(req: NextRequest) {
   }
   if (caseWindowOnly) {
     where.push(`e.case_window_match = 1`);
+  }
+  if (trueDtacWithin20d) {
+    where.push(
+      `(e.no_ip_data = 0 AND e.event_local IS NOT NULL AND DATEDIFF(CURDATE(), DATE(e.event_local)) <= 20 AND UPPER(CONCAT_WS(' ', COALESCE(r.network_name, ''), COALESCE(r.owner_name, ''))) REGEXP 'TRUEMOVE|TRUE MOVE|REALMOVE|DTAC-MOBILE|DTAC.*MOBILE|DTAC.*TRINET|TRINET')`
+    );
+    needsRdapJoin = true;
   }
   if (requestStatus === "no_ip_data") {
     where.push(`e.no_ip_data = 1`);
@@ -354,6 +361,7 @@ export async function GET(req: NextRequest) {
     reportedTo,
     scammerOnly,
     caseWindowOnly,
+    trueDtacWithin20d,
     colLocalDate,
     colPlatform,
     colItNo,

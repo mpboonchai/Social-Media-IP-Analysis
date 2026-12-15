@@ -14,6 +14,7 @@ export interface EventFilterParams {
   reported_to?: string;
   scammer_only?: boolean;
   case_window_only?: boolean;
+  true_dtac_within_20d?: boolean;
 }
 
 export function mapIpCategoryLabelToCode(val: string): string {
@@ -127,6 +128,11 @@ export function buildEventWhereClause(filters: EventFilterParams): { whereSql: s
   if (filters.case_window_only) {
     where.push(`e.case_window_match = 1`);
   }
+  if (filters.true_dtac_within_20d) {
+    where.push(
+      `(e.no_ip_data = 0 AND e.event_local IS NOT NULL AND DATEDIFF(CURDATE(), DATE(e.event_local)) <= 20 AND UPPER(CONCAT_WS(' ', COALESCE(r.network_name, ''), COALESCE(r.owner_name, ''))) REGEXP 'TRUEMOVE|TRUE MOVE|REALMOVE|DTAC-MOBILE|DTAC.*MOBILE|DTAC.*TRINET|TRINET')`
+    );
+  }
 
   const rs = filters.request_status;
   if (rs === "no_ip_data") where.push(`e.no_ip_data = 1`);
@@ -187,6 +193,7 @@ export function buildFullEventWhereFromSearchParams(sp: URLSearchParams): {
   const network = (sp.get("network") || "").trim() || undefined;
   const ipCategory = (sp.get("ip_category") || "").trim() || undefined;
   const requestStatus = (sp.get("request_status") || "").trim() || undefined;
+  const trueDtacWithin20d = sp.get("true_dtac_within_20d") === "true";
 
   const base = buildEventWhereClause({
     search,
@@ -202,10 +209,11 @@ export function buildFullEventWhereFromSearchParams(sp: URLSearchParams): {
     reported_to: (sp.get("reported_to") || "").trim() || undefined,
     scammer_only: sp.get("scammer_only") === "true",
     case_window_only: sp.get("case_window_only") === "true",
+    true_dtac_within_20d: trueDtacWithin20d,
   });
 
   let needsSa = Boolean(search && !ipToBuffer(search));
-  let needsRdap = Boolean(country || network || ipCategory || (search && !ipToBuffer(search)));
+  let needsRdap = Boolean(country || network || ipCategory || trueDtacWithin20d || (search && !ipToBuffer(search)));
   let needsTracking = Boolean(
     (requestStatus && requestStatus !== "no_ip_data") || (search && !ipToBuffer(search))
   );

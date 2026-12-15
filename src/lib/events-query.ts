@@ -130,7 +130,7 @@ export function buildEventWhereClause(filters: EventFilterParams): { whereSql: s
   }
   if (filters.true_dtac_within_20d) {
     where.push(
-      `(e.no_ip_data = 0 AND e.event_local IS NOT NULL AND DATEDIFF(CURDATE(), DATE(e.event_local)) <= 20 AND UPPER(CONCAT_WS(' ', COALESCE(r.network_name, ''), COALESCE(r.owner_name, ''))) REGEXP 'TRUEMOVE|TRUE MOVE|REALMOVE|DTAC-MOBILE|DTAC.*MOBILE|DTAC.*TRINET|TRINET')`
+      `(e.no_ip_data = 0 AND e.event_local IS NOT NULL AND DATEDIFF(DATE(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+07:00')), DATE(e.event_local)) <= 20 AND UPPER(CONCAT_WS(' ', COALESCE(r.network_name, ''), COALESCE(r.owner_name, ''))) REGEXP 'TRUEMOVE|TRUE MOVE|REALMOVE|DTAC|TRINET')`
     );
   }
 

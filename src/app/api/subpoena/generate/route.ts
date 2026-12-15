@@ -6,6 +6,7 @@ import { getSessionUser } from "@/lib/auth";
 import { hexToBuffer32 } from "@/lib/ip-utils";
 import { invalidateEventsStatsCache } from "@/lib/events-cache";
 import { buildFullEventWhereFromSearchParams } from "@/lib/events-query";
+import { normalizeIspName } from "@/lib/isp-normalize";
 import { generateSubpoenaDocx, type SubpoenaEventItem } from "@/lib/subpoena/docx-generator";
 import {
   buildDestinationForPlatforms,
@@ -67,6 +68,12 @@ function isoDateToUtcMs(isoDate: string): number {
   const m = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!m) return NaN;
   return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+}
+
+function parseLocalTimeMs(localTime?: string | null): number {
+  const m = String(localTime || "").trim().match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/);
+  if (!m) return NaN;
+  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6]));
 }
 
 export interface SkippedRequestedItem {
@@ -378,95 +385,204 @@ export async function POST(req: NextRequest) {
     }
 
     // 4.5 Deduplicate within reported_date ±3 days per (Social Account + ISP) within the current batch
+    // Special rule for AIS Mobile (AWN): link all reported_dates of each social account, pick up to 3 items per (rd ± 3d) window >= 1 hour apart.
     const THREE_DAYS_MS = 3 * 86_400_000;
+    const ONE_HOUR_MS = 3_600_000;
     const windowCoveredEventIds: number[] = [];
     let activePendingRows: mysql.RowDataPacket[] = pendingRows;
 
-    if (skipWindowDuplicates && pendingRows.length > 0) {
-      type AnnotatedPending = {
-        row: mysql.RowDataPacket;
-        accWindowKey: string;
-        ispKey: string;
-        evMs: number;
-        matchedRdMs: number | null;
-        diffToRdMs: number;
-      };
-
-      const annotated: AnnotatedPending[] = pendingRows.map((r) => {
-        const net = String(r.network || "").trim();
-        const own = String(r.owner || "").trim();
-        const matched = matchIspContact(contacts, net, own);
-        const ispKey = matched ? matched.provider_code : `RAW:${net || own || "UNKNOWN"}`;
+    if (pendingRows.length > 0) {
+      const accountAllRdMsMap = new Map<string, Set<number>>();
+      const getAccWindowKey = (r: mysql.RowDataPacket) => {
         const accId = Number(r.account_id) || 0;
         const accName = String(r.account || "").trim() || "(ไม่ระบุบัญชี)";
-        const accWindowKey = accId > 0 ? `ID:${accId}` : `NAME:${accName.toLowerCase()}`;
+        return accId > 0 ? `ID:${accId}` : `NAME:${accName.toLowerCase()}`;
+      };
 
-        const evIso = extractIsoDates(r.local_time)[0];
-        const evMs = evIso ? isoDateToUtcMs(evIso) : NaN;
-        const rdMsList = extractIsoDates(r.reported_date).map(isoDateToUtcMs).filter(Number.isFinite);
+      for (const r of pendingRows) {
+        const accWindowKey = getAccWindowKey(r);
+        let rdSet = accountAllRdMsMap.get(accWindowKey);
+        if (!rdSet) {
+          rdSet = new Set<number>();
+          accountAllRdMsMap.set(accWindowKey, rdSet);
+        }
+        for (const rdIso of extractIsoDates(r.reported_date)) {
+          const rdMs = isoDateToUtcMs(rdIso);
+          if (Number.isFinite(rdMs)) rdSet.add(rdMs);
+        }
+      }
 
-        let matchedRdMs: number | null = null;
-        let diffToRdMs = Number.POSITIVE_INFINITY;
-        if (Number.isFinite(evMs) && rdMsList.length > 0) {
+      const aisMobileRows: mysql.RowDataPacket[] = [];
+      const otherPendingRows: mysql.RowDataPacket[] = [];
+      for (const r of pendingRows) {
+        if (normalizeIspName(r.network, r.owner) === "AIS Mobile (AWN)") {
+          aisMobileRows.push(r);
+        } else {
+          otherPendingRows.push(r);
+        }
+      }
+
+      // 4.5a Other ISPs: deduplicate 1 representative per (account + ISP + reported_date ±3d)
+      let keptOtherRows: mysql.RowDataPacket[] = otherPendingRows;
+      if (skipWindowDuplicates && otherPendingRows.length > 0) {
+        type AnnotatedPending = {
+          row: mysql.RowDataPacket;
+          accWindowKey: string;
+          ispKey: string;
+          evMs: number;
+          matchedRdMs: number | null;
+          diffToRdMs: number;
+        };
+
+        const annotated: AnnotatedPending[] = otherPendingRows.map((r) => {
+          const net = String(r.network || "").trim();
+          const own = String(r.owner || "").trim();
+          const matched = matchIspContact(contacts, net, own);
+          const ispKey = matched ? matched.provider_code : `RAW:${net || own || "UNKNOWN"}`;
+          const accWindowKey = getAccWindowKey(r);
+
+          const evIso = extractIsoDates(r.local_time)[0];
+          const evMs = evIso ? isoDateToUtcMs(evIso) : NaN;
+          const rdMsList = extractIsoDates(r.reported_date).map(isoDateToUtcMs).filter(Number.isFinite);
+
+          let matchedRdMs: number | null = null;
+          let diffToRdMs = Number.POSITIVE_INFINITY;
+          if (Number.isFinite(evMs) && rdMsList.length > 0) {
+            for (const rdMs of rdMsList) {
+              const diff = Math.abs(evMs - rdMs);
+              if (diff <= THREE_DAYS_MS && diff < diffToRdMs) {
+                diffToRdMs = diff;
+                matchedRdMs = rdMs;
+              }
+            }
+          }
+
+          return { row: r, accWindowKey, ispKey, evMs, matchedRdMs, diffToRdMs };
+        });
+
+        annotated.sort((a, b) => {
+          if (a.diffToRdMs !== b.diffToRdMs) return a.diffToRdMs - b.diffToRdMs;
+          const ta = String(a.row.local_time || "");
+          const tb = String(b.row.local_time || "");
+          if (ta !== tb) return ta.localeCompare(tb);
+          return Number(a.row.id) - Number(b.row.id);
+        });
+
+        const batchClaimedEvMsMap = new Map<string, number[]>();
+        const batchClaimedRdSet = new Set<string>();
+        const kept: mysql.RowDataPacket[] = [];
+
+        for (const item of annotated) {
+          if (item.matchedRdMs === null || !Number.isFinite(item.evMs)) {
+            kept.push(item.row);
+            continue;
+          }
+
+          const pairKey = `${item.accWindowKey}::${item.ispKey}`;
+          const rdWindowKey = `${pairKey}::${item.matchedRdMs}`;
+
+          const batchEvList = batchClaimedEvMsMap.get(pairKey) || [];
+          const coveredByBatch =
+            batchClaimedRdSet.has(rdWindowKey) ||
+            batchEvList.some((bEvMs) => Math.abs(bEvMs - item.matchedRdMs!) <= THREE_DAYS_MS);
+
+          if (coveredByBatch) {
+            windowCoveredEventIds.push(Number(item.row.id));
+            continue;
+          }
+
+          kept.push(item.row);
+          batchClaimedRdSet.add(rdWindowKey);
+          batchEvList.push(item.evMs);
+          batchClaimedEvMsMap.set(pairKey, batchEvList);
+        }
+
+        keptOtherRows = kept;
+      }
+
+      // 4.5b AIS Mobile (AWN): link all reported_dates of each social account, pick up to 3 items per (rd ± 3d) >= 1 hour apart
+      const keptAisMobileRows: mysql.RowDataPacket[] = [];
+      if (aisMobileRows.length > 0) {
+        const aisByAcc = new Map<string, mysql.RowDataPacket[]>();
+        for (const r of aisMobileRows) {
+          const k = getAccWindowKey(r);
+          const arr = aisByAcc.get(k) || [];
+          arr.push(r);
+          aisByAcc.set(k, arr);
+        }
+
+        for (const [accKey, rows] of aisByAcc.entries()) {
+          const rdMsList = Array.from(accountAllRdMsMap.get(accKey) || []).sort((a, b) => a - b);
+          if (rdMsList.length === 0) {
+            keptAisMobileRows.push(...rows);
+            continue;
+          }
+
+          const items = rows.map((r) => {
+            const evIso = extractIsoDates(r.local_time)[0];
+            return {
+              id: Number(r.id),
+              row: r,
+              evDateMs: evIso ? isoDateToUtcMs(evIso) : NaN,
+              evTimeMs: parseLocalTimeMs(r.local_time),
+            };
+          });
+
+          const selectedIds = new Set<number>();
+          const inAnyWindowIds = new Set<number>();
+
           for (const rdMs of rdMsList) {
-            const diff = Math.abs(evMs - rdMs);
-            if (diff <= THREE_DAYS_MS && diff < diffToRdMs) {
-              diffToRdMs = diff;
-              matchedRdMs = rdMs;
+            const candidates = items.filter(
+              (it) => Number.isFinite(it.evDateMs) && Math.abs(it.evDateMs - rdMs) <= THREE_DAYS_MS
+            );
+            for (const c of candidates) inAnyWindowIds.add(c.id);
+
+            candidates.sort((a, b) => {
+              const da = Math.abs(a.evDateMs - rdMs);
+              const db = Math.abs(b.evDateMs - rdMs);
+              if (da !== db) return da - db;
+              if (Number.isFinite(a.evTimeMs) && Number.isFinite(b.evTimeMs) && a.evTimeMs !== b.evTimeMs) {
+                return a.evTimeMs - b.evTimeMs;
+              }
+              return a.id - b.id;
+            });
+
+            const pickedInWindow: typeof candidates = [];
+            for (const c of candidates) {
+              if (pickedInWindow.length >= 3) break;
+              if (selectedIds.has(c.id)) continue;
+              const farEnough = pickedInWindow.every(
+                (p) =>
+                  !Number.isFinite(c.evTimeMs) ||
+                  !Number.isFinite(p.evTimeMs) ||
+                  Math.abs(c.evTimeMs - p.evTimeMs) >= ONE_HOUR_MS
+              );
+              if (farEnough) {
+                pickedInWindow.push(c);
+                selectedIds.add(c.id);
+              }
+            }
+          }
+
+          for (const it of items) {
+            if (selectedIds.has(it.id) || !inAnyWindowIds.has(it.id)) {
+              keptAisMobileRows.push(it.row);
+            } else if (skipWindowDuplicates) {
+              windowCoveredEventIds.push(it.id);
+            } else {
+              keptAisMobileRows.push(it.row);
             }
           }
         }
-
-        return { row: r, accWindowKey, ispKey, evMs, matchedRdMs, diffToRdMs };
-      });
-
-      // Prefer exact reported_date matches first, then closest to reported_date, then chronological local_time
-      annotated.sort((a, b) => {
-        if (a.diffToRdMs !== b.diffToRdMs) return a.diffToRdMs - b.diffToRdMs;
-        const ta = String(a.row.local_time || "");
-        const tb = String(b.row.local_time || "");
-        if (ta !== tb) return ta.localeCompare(tb);
-        return Number(a.row.id) - Number(b.row.id);
-      });
-
-      const batchClaimedEvMsMap = new Map<string, number[]>();
-      const batchClaimedRdSet = new Set<string>();
-      const keptRows: mysql.RowDataPacket[] = [];
-
-      for (const item of annotated) {
-        if (item.matchedRdMs === null || !Number.isFinite(item.evMs)) {
-          keptRows.push(item.row);
-          continue;
-        }
-
-        const pairKey = `${item.accWindowKey}::${item.ispKey}`;
-        const rdWindowKey = `${pairKey}::${item.matchedRdMs}`;
-
-        const batchEvList = batchClaimedEvMsMap.get(pairKey) || [];
-        const coveredByBatch =
-          batchClaimedRdSet.has(rdWindowKey) ||
-          batchEvList.some((bEvMs) => Math.abs(bEvMs - item.matchedRdMs!) <= THREE_DAYS_MS);
-
-        if (coveredByBatch) {
-          windowCoveredEventIds.push(Number(item.row.id));
-          continue;
-        }
-
-        keptRows.push(item.row);
-        batchClaimedRdSet.add(rdWindowKey);
-        batchEvList.push(item.evMs);
-        batchClaimedEvMsMap.set(pairKey, batchEvList);
       }
 
-      // Restore chronological order for grouping into letters
-      keptRows.sort((a, b) => {
+      activePendingRows = [...keptOtherRows, ...keptAisMobileRows];
+      activePendingRows.sort((a, b) => {
         const ta = String(a.local_time || "");
         const tb = String(b.local_time || "");
         if (ta !== tb) return ta.localeCompare(tb);
         return Number(a.id) - Number(b.id);
       });
-
-      activePendingRows = keptRows;
     }
 
     // 5. Group by (Social Account + ISP) [Rules 1, 2, 4] then chunk by maxIpsPerLetter [Rule 3]
@@ -474,6 +590,7 @@ export async function POST(req: NextRequest) {
       account_key: string;
       account_name: string;
       isp_key: string;
+      is_ais_mobile: boolean;
       contact: IspContactRow | null;
       display_name: string;
       recipient: string;
@@ -501,10 +618,13 @@ export async function POST(req: NextRequest) {
       const net = String(r.network || "").trim();
       const own = String(r.owner || "").trim();
       const matched = matchIspContact(contacts, net, own);
-      const ispKey = matched ? matched.provider_code : `RAW:${net || own || "UNKNOWN"}`;
+      const isAisMobile = normalizeIspName(net, own) === "AIS Mobile (AWN)";
+      const baseIspKey = matched ? matched.provider_code : `RAW:${net || own || "UNKNOWN"}`;
+      const ispKey = isAisMobile ? `${baseIspKey}:AIS_MOBILE` : baseIspKey;
 
       const accName = String(r.account || "").trim() || "(ไม่ระบุบัญชี)";
-      const accKey = splitByAccount ? `ACC:${Number(r.account_id) || accName.toLowerCase()}` : "ALL_ACCOUNTS";
+      const useAccountSplit = splitByAccount || isAisMobile;
+      const accKey = useAccountSplit ? `ACC:${Number(r.account_id) || accName.toLowerCase()}` : "ALL_ACCOUNTS";
       const compositeKey = `${accKey}::${ispKey}`;
 
       let bucket = rawGroupMap.get(compositeKey);
@@ -512,8 +632,9 @@ export async function POST(req: NextRequest) {
         const displayName = matched ? matched.provider_name : net || own || "ไม่ระบุผู้ให้บริการ";
         bucket = {
           account_key: accKey,
-          account_name: splitByAccount ? accName : "",
+          account_name: useAccountSplit ? accName : "",
           isp_key: ispKey,
+          is_ais_mobile: isAisMobile,
           contact: matched,
           display_name: displayName,
           recipient: matched?.recipient || `กรรมการผู้จัดการ ${displayName}`,
@@ -624,10 +745,31 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      const totalParts = Math.max(1, Math.ceil(uniqueSlots.length / maxIpsPerLetter));
+      const letterSlices: Array<typeof uniqueSlots> = [];
+      if (grp.is_ais_mobile) {
+        const ipCounts = new Map<string, number>();
+        for (const s of uniqueSlots) {
+          ipCounts.set(s.event.ip, (ipCounts.get(s.event.ip) || 0) + 1);
+        }
+        const distinctIpSlots = uniqueSlots.filter((s) => (ipCounts.get(s.event.ip) || 0) === 1);
+        const repeatedIpSlots = uniqueSlots.filter((s) => (ipCounts.get(s.event.ip) || 0) > 1);
+
+        for (let i = 0; i < distinctIpSlots.length; i += maxIpsPerLetter) {
+          letterSlices.push(distinctIpSlots.slice(i, i + maxIpsPerLetter));
+        }
+        for (const s of repeatedIpSlots) {
+          letterSlices.push([s]);
+        }
+      } else {
+        for (let i = 0; i < uniqueSlots.length; i += maxIpsPerLetter) {
+          letterSlices.push(uniqueSlots.slice(i, i + maxIpsPerLetter));
+        }
+      }
+
+      const totalParts = Math.max(1, letterSlices.length);
 
       for (let p = 0; p < totalParts; p++) {
-        const slice = uniqueSlots.slice(p * maxIpsPerLetter, (p + 1) * maxIpsPerLetter);
+        const slice = letterSlices[p] || [];
         const slicePlatforms = Array.from(new Set(slice.flatMap((s) => Array.from(s.platforms))));
         const sliceAccounts = Array.from(new Set(slice.flatMap((s) => Array.from(s.accounts))));
         const sliceTpos = Array.from(new Set(slice.flatMap((s) => Array.from(s.tpo_codes))));

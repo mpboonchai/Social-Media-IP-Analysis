@@ -575,6 +575,7 @@ export async function POST(req: NextRequest) {
           });
 
           const selectedIds = new Set<number>();
+          const selectedItems: typeof items = [];
           const inAnyWindowIds = new Set<number>();
           const rejectedTooCloseIds = new Set<number>();
 
@@ -608,8 +609,71 @@ export async function POST(req: NextRequest) {
               if (farEnough) {
                 pickedInWindow.push(c);
                 selectedIds.add(c.id);
+                selectedItems.push(c);
               } else {
                 rejectedTooCloseIds.add(c.id);
+              }
+            }
+          }
+
+          // Pass 2: Ensure each social account has at least 5 items (or >= 4) whenever available:
+          // First prefer distinct IPs not yet selected, then additional timestamps >= 30 min apart for same IP.
+          const MIN_MOBILE_ITEMS_PER_ACCOUNT = 5;
+          if (selectedIds.size < MIN_MOBILE_ITEMS_PER_ACCOUNT) {
+            const selectedIps = new Set(selectedItems.map((s) => s.ip));
+            const minDiffToAnyRd = (evDateMs: number) => {
+              if (!Number.isFinite(evDateMs)) return Number.POSITIVE_INFINITY;
+              let best = Number.POSITIVE_INFINITY;
+              for (const rdMs of rdMsList) {
+                const d = Math.abs(evDateMs - rdMs);
+                if (d < best) best = d;
+              }
+              return best;
+            };
+
+            const remaining = items
+              .filter((it) => !selectedIds.has(it.id))
+              .sort((a, b) => {
+                const aIn = inAnyWindowIds.has(a.id) ? 0 : 1;
+                const bIn = inAnyWindowIds.has(b.id) ? 0 : 1;
+                if (aIn !== bIn) return aIn - bIn;
+                const da = minDiffToAnyRd(a.evDateMs);
+                const db = minDiffToAnyRd(b.evDateMs);
+                if (da !== db) return da - db;
+                if (Number.isFinite(a.evTimeMs) && Number.isFinite(b.evTimeMs) && a.evTimeMs !== b.evTimeMs) {
+                  return a.evTimeMs - b.evTimeMs;
+                }
+                return a.id - b.id;
+              });
+
+            // 2a: Pick distinct new IPs first
+            for (const c of remaining) {
+              if (selectedIds.size >= MIN_MOBILE_ITEMS_PER_ACCOUNT) break;
+              if (!selectedIps.has(c.ip)) {
+                selectedIds.add(c.id);
+                selectedItems.push(c);
+                selectedIps.add(c.ip);
+                rejectedTooCloseIds.delete(c.id);
+              }
+            }
+
+            // 2b: If still < 5, pick same-IP items >= 30 min apart from already-selected items of that IP
+            if (selectedIds.size < MIN_MOBILE_ITEMS_PER_ACCOUNT) {
+              for (const c of remaining) {
+                if (selectedIds.size >= MIN_MOBILE_ITEMS_PER_ACCOUNT) break;
+                if (selectedIds.has(c.id)) continue;
+                const farEnough = selectedItems.every(
+                  (p) =>
+                    p.ip !== c.ip ||
+                    !Number.isFinite(c.evTimeMs) ||
+                    !Number.isFinite(p.evTimeMs) ||
+                    Math.abs(c.evTimeMs - p.evTimeMs) >= THIRTY_MIN_MS
+                );
+                if (farEnough) {
+                  selectedIds.add(c.id);
+                  selectedItems.push(c);
+                  rejectedTooCloseIds.delete(c.id);
+                }
               }
             }
           }
@@ -621,7 +685,7 @@ export async function POST(req: NextRequest) {
               windowCoveredEventIds.push(it.id);
               const reason = rejectedTooCloseIds.has(it.id)
                 ? "เลข IP เดียวกันและเวลาห่างจากรายการที่เลือกไม่ถึง 30 นาที (ในห้วงวันรับแจ้ง ±3 วัน)"
-                : "เกิน 3 รายการในห้วงวันรับแจ้ง ±3 วัน ของบัญชีนี้";
+                : "เกินจำนวนคัดเลือก (ครบตามโควตาวันรับแจ้ง ±3 วัน และขั้นต่ำ 5 รายการของบัญชีนี้แล้ว)";
               pushSkippedWindowItem(it.row, reason);
             } else {
               keptAisMobileRows.push(it.row);

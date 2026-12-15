@@ -567,6 +567,7 @@ export async function POST(req: NextRequest) {
             const evIso = extractIsoDates(r.local_time)[0];
             return {
               id: Number(r.id),
+              ip: String(r.ip || "").trim(),
               row: r,
               evDateMs: evIso ? isoDateToUtcMs(evIso) : NaN,
               evTimeMs: parseLocalTimeMs(r.local_time),
@@ -599,6 +600,7 @@ export async function POST(req: NextRequest) {
               if (selectedIds.has(c.id)) continue;
               const farEnough = pickedInWindow.every(
                 (p) =>
+                  p.ip !== c.ip ||
                   !Number.isFinite(c.evTimeMs) ||
                   !Number.isFinite(p.evTimeMs) ||
                   Math.abs(c.evTimeMs - p.evTimeMs) >= THIRTY_MIN_MS
@@ -618,7 +620,7 @@ export async function POST(req: NextRequest) {
             } else if (skipWindowDuplicates) {
               windowCoveredEventIds.push(it.id);
               const reason = rejectedTooCloseIds.has(it.id)
-                ? "เวลาห่างจากรายการที่เลือกไม่ถึง 30 นาที (ในห้วงวันรับแจ้ง ±3 วัน)"
+                ? "เลข IP เดียวกันและเวลาห่างจากรายการที่เลือกไม่ถึง 30 นาที (ในห้วงวันรับแจ้ง ±3 วัน)"
                 : "เกิน 3 รายการในห้วงวันรับแจ้ง ±3 วัน ของบัญชีนี้";
               pushSkippedWindowItem(it.row, reason);
             } else {

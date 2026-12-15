@@ -76,6 +76,15 @@ function parseLocalTimeMs(localTime?: string | null): number {
   return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6]));
 }
 
+type MobileOperatorKind = "AIS_MOBILE" | "TRUE_DTAC_MOBILE";
+
+function getMobileOperatorKind(net?: string | null, own?: string | null): MobileOperatorKind | null {
+  const norm = normalizeIspName(net, own);
+  if (norm === "AIS Mobile (AWN)") return "AIS_MOBILE";
+  if (norm === "TrueMove H" || norm === "DTAC TriNet") return "TRUE_DTAC_MOBILE";
+  return null;
+}
+
 export interface SkippedRequestedItem {
   record_key: string;
   ip: string;
@@ -412,11 +421,11 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      const aisMobileRows: mysql.RowDataPacket[] = [];
+      const mobileSpecialRows: mysql.RowDataPacket[] = [];
       const otherPendingRows: mysql.RowDataPacket[] = [];
       for (const r of pendingRows) {
-        if (normalizeIspName(r.network, r.owner) === "AIS Mobile (AWN)") {
-          aisMobileRows.push(r);
+        if (getMobileOperatorKind(r.network, r.owner) !== null) {
+          mobileSpecialRows.push(r);
         } else {
           otherPendingRows.push(r);
         }
@@ -500,18 +509,23 @@ export async function POST(req: NextRequest) {
         keptOtherRows = kept;
       }
 
-      // 4.5b AIS Mobile (AWN): link all reported_dates of each social account, pick up to 3 items per (rd ± 3d) >= 1 hour apart
+      // 4.5b AIS Mobile & TRUE/DTAC Mobile: link all reported_dates of each social account, pick up to 3 items per (rd ± 3d) >= 1 hour apart
       const keptAisMobileRows: mysql.RowDataPacket[] = [];
-      if (aisMobileRows.length > 0) {
-        const aisByAcc = new Map<string, mysql.RowDataPacket[]>();
-        for (const r of aisMobileRows) {
-          const k = getAccWindowKey(r);
-          const arr = aisByAcc.get(k) || [];
-          arr.push(r);
-          aisByAcc.set(k, arr);
+      if (mobileSpecialRows.length > 0) {
+        const mobileByAccAndKind = new Map<string, { accKey: string; rows: mysql.RowDataPacket[] }>();
+        for (const r of mobileSpecialRows) {
+          const accKey = getAccWindowKey(r);
+          const kind = getMobileOperatorKind(r.network, r.owner) || "AIS_MOBILE";
+          const k = `${accKey}::${kind}`;
+          let entry = mobileByAccAndKind.get(k);
+          if (!entry) {
+            entry = { accKey, rows: [] };
+            mobileByAccAndKind.set(k, entry);
+          }
+          entry.rows.push(r);
         }
 
-        for (const [accKey, rows] of aisByAcc.entries()) {
+        for (const { accKey, rows } of mobileByAccAndKind.values()) {
           const rdMsList = Array.from(accountAllRdMsMap.get(accKey) || []).sort((a, b) => a - b);
           if (rdMsList.length === 0) {
             keptAisMobileRows.push(...rows);
@@ -590,7 +604,7 @@ export async function POST(req: NextRequest) {
       account_key: string;
       account_name: string;
       isp_key: string;
-      is_ais_mobile: boolean;
+      is_mobile_special: boolean;
       contact: IspContactRow | null;
       display_name: string;
       recipient: string;
@@ -618,12 +632,12 @@ export async function POST(req: NextRequest) {
       const net = String(r.network || "").trim();
       const own = String(r.owner || "").trim();
       const matched = matchIspContact(contacts, net, own);
-      const isAisMobile = normalizeIspName(net, own) === "AIS Mobile (AWN)";
+      const mobileKind = getMobileOperatorKind(net, own);
       const baseIspKey = matched ? matched.provider_code : `RAW:${net || own || "UNKNOWN"}`;
-      const ispKey = isAisMobile ? `${baseIspKey}:AIS_MOBILE` : baseIspKey;
+      const ispKey = mobileKind ? `${baseIspKey}:${mobileKind}` : baseIspKey;
 
       const accName = String(r.account || "").trim() || "(ไม่ระบุบัญชี)";
-      const useAccountSplit = splitByAccount || isAisMobile;
+      const useAccountSplit = splitByAccount || mobileKind !== null;
       const accKey = useAccountSplit ? `ACC:${Number(r.account_id) || accName.toLowerCase()}` : "ALL_ACCOUNTS";
       const compositeKey = `${accKey}::${ispKey}`;
 
@@ -634,7 +648,7 @@ export async function POST(req: NextRequest) {
           account_key: accKey,
           account_name: useAccountSplit ? accName : "",
           isp_key: ispKey,
-          is_ais_mobile: isAisMobile,
+          is_mobile_special: mobileKind !== null,
           contact: matched,
           display_name: displayName,
           recipient: matched?.recipient || `กรรมการผู้จัดการ ${displayName}`,
@@ -746,7 +760,7 @@ export async function POST(req: NextRequest) {
       }
 
       const letterSlices: Array<typeof uniqueSlots> = [];
-      if (grp.is_ais_mobile) {
+      if (grp.is_mobile_special) {
         const ipCounts = new Map<string, number>();
         for (const s of uniqueSlots) {
           ipCounts.set(s.event.ip, (ipCounts.get(s.event.ip) || 0) + 1);

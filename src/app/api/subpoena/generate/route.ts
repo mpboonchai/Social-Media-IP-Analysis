@@ -407,9 +407,9 @@ export async function POST(req: NextRequest) {
     }
 
     // 4.5 Deduplicate within reported_date ±3 days per (Social Account + ISP) within the current batch
-    // Special rule for AIS Mobile (AWN) & TRUE/DTAC Mobile: link all reported_dates of each social account, pick up to 3 items per (rd ± 3d) window >= 1 hour apart.
+    // Special rule for AIS Mobile (AWN) & TRUE/DTAC Mobile: link all reported_dates of each social account, pick up to 3 items per (rd ± 3d) window >= 30 minutes apart.
     const THREE_DAYS_MS = 3 * 86_400_000;
-    const ONE_HOUR_MS = 3_600_000;
+    const THIRTY_MIN_MS = 30 * 60_000;
     const windowCoveredEventIds: number[] = [];
     const skippedWindowItems: SkippedWindowItem[] = [];
     const pushSkippedWindowItem = (r: mysql.RowDataPacket, skipReason: string) => {
@@ -601,7 +601,7 @@ export async function POST(req: NextRequest) {
                 (p) =>
                   !Number.isFinite(c.evTimeMs) ||
                   !Number.isFinite(p.evTimeMs) ||
-                  Math.abs(c.evTimeMs - p.evTimeMs) >= ONE_HOUR_MS
+                  Math.abs(c.evTimeMs - p.evTimeMs) >= THIRTY_MIN_MS
               );
               if (farEnough) {
                 pickedInWindow.push(c);
@@ -618,7 +618,7 @@ export async function POST(req: NextRequest) {
             } else if (skipWindowDuplicates) {
               windowCoveredEventIds.push(it.id);
               const reason = rejectedTooCloseIds.has(it.id)
-                ? "เวลาห่างจากรายการที่เลือกไม่ถึง 1 ชั่วโมง (ในห้วงวันรับแจ้ง ±3 วัน)"
+                ? "เวลาห่างจากรายการที่เลือกไม่ถึง 30 นาที (ในห้วงวันรับแจ้ง ±3 วัน)"
                 : "เกิน 3 รายการในห้วงวันรับแจ้ง ±3 วัน ของบัญชีนี้";
               pushSkippedWindowItem(it.row, reason);
             } else {

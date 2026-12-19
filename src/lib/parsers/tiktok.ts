@@ -88,11 +88,15 @@ export async function parseTikTokZip(buffer: Buffer | Uint8Array, filename: stri
     let sourceNo = 0;
 
     if (/IPSessionHistory/i.test(sourcePdf)) {
-      const pattern =
-        /Date:\s*(\d{2}\/\d{2}\/\d{4}\s+\d{2}:\d{2}:\d{2}(?:AM|PM))\s*\(UTC\s*\+00\)[\s\S]*?IP:\s*([0-9A-Fa-f:.]+)[\s\S]*?IP Port:\s*(\d+)[\s\S]*?Country:\s*([^\r\n]+)/gi;
-      let match: RegExpExecArray | null;
-      while ((match = pattern.exec(text))) {
-        const utc = parseTikTokDate(match[1].toUpperCase());
+      const blocks = text.split(/(?=Date:\s*\d{2}\/\d{2}\/\d{4}\s+\d{2}:\d{2}:\d{2}(?:AM|PM)\s*\(UTC\s*\+00\))/gi);
+      for (const block of blocks) {
+        const dm = block.match(/^Date:\s*(\d{2}\/\d{2}\/\d{4}\s+\d{2}:\d{2}:\d{2}(?:AM|PM))\s*\(UTC\s*\+00\)/i);
+        if (!dm) continue;
+        const ipm = block.match(/IP:\s*([0-9A-Fa-f:.]+)/i);
+        const portm = block.match(/IP Port:\s*(\d+)/i);
+        const ctry = block.match(/Country:\s*([^\r\n]+)/i);
+        if (!ipm || !portm || !ctry) continue;
+        const utc = parseTikTokDate(dm[1].toUpperCase());
         if (!utc) continue;
         sourceNo += 1;
         const base: Omit<ParsedIpEvent, "record_key"> = {
@@ -108,9 +112,9 @@ export async function parseTikTokZip(buffer: Buffer | Uint8Array, filename: stri
           event_type: "IP Session",
           utc,
           local: toLocalIsoPlus7(utc),
-          ip: match[2],
-          port: Number(match[3]),
-          tiktok_country: match[4].trim(),
+          ip: ipm[1],
+          port: Number(portm[1]),
+          tiktok_country: ctry[1].trim(),
           source_zip: sourceZip,
           source_pdf: sourcePdf,
           source_no: sourceNo,
@@ -120,11 +124,19 @@ export async function parseTikTokZip(buffer: Buffer | Uint8Array, filename: stri
         rows.push({ ...base, record_key: computeRecordKey(base) });
       }
     } else {
-      const pattern =
-        /User\s+(login|logout)\s+time:\s*(\d{2}\/\d{2}\/\d{4}\s+\d{2}:\d{2}:\d{2}(?:AM|PM))\s*\(UTC\s*\+00\)[\s\S]*?User\s+\1\s+IP:\s*([0-9A-Fa-f:.]+)[\s\S]*?User\s+\1\s+country:\s*([^\r\n]+)/gi;
-      let match: RegExpExecArray | null;
-      while ((match = pattern.exec(text))) {
-        const utc = parseTikTokDate(match[2].toUpperCase());
+      const blocks = text.split(
+        /(?=User\s+(?:login|logout)\s+time:\s*\d{2}\/\d{2}\/\d{4}\s+\d{2}:\d{2}:\d{2}(?:AM|PM)\s*\(UTC\s*\+00\))/gi
+      );
+      for (const block of blocks) {
+        const dm = block.match(
+          /^User\s+(login|logout)\s+time:\s*(\d{2}\/\d{2}\/\d{4}\s+\d{2}:\d{2}:\d{2}(?:AM|PM))\s*\(UTC\s*\+00\)/i
+        );
+        if (!dm) continue;
+        const kind = dm[1].toLowerCase();
+        const ipm = block.match(new RegExp(`User\\s+${kind}\\s+IP:\\s*([0-9A-Fa-f:.]+)`, "i"));
+        const ctry = block.match(new RegExp(`User\\s+${kind}\\s+country:\\s*([^\\r\\n]+)`, "i"));
+        if (!ipm || !ctry) continue;
+        const utc = parseTikTokDate(dm[2].toUpperCase());
         if (!utc) continue;
         sourceNo += 1;
         const base: Omit<ParsedIpEvent, "record_key"> = {
@@ -137,12 +149,12 @@ export async function parseTikTokZip(buffer: Buffer | Uint8Array, filename: stri
           page_admin: "",
           target_id: targetId,
           it_no: "",
-          event_type: match[1].toLowerCase() === "login" ? "Login" : "Logout",
+          event_type: kind === "login" ? "Login" : "Logout",
           utc,
           local: toLocalIsoPlus7(utc),
-          ip: match[3],
+          ip: ipm[1],
           port: null,
-          tiktok_country: match[4].trim(),
+          tiktok_country: ctry[1].trim(),
           source_zip: sourceZip,
           source_pdf: sourcePdf,
           source_no: sourceNo,

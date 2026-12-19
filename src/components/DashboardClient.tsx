@@ -786,6 +786,62 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
     }
   }
 
+  async function handleFixUtcLocal() {
+    setSyncMsg("กำลังสแกนตรวจสอบเวลา UTC และ UTC+7 ทุกรายการในฐานข้อมูล...");
+    try {
+      const checkRes = await fetch("/api/admin/events/fix-utc-local", { cache: "no-store" });
+      const checkBody = await checkRes.json();
+      if (!checkRes.ok) {
+        setSyncMsg(`ตรวจสอบไม่สำเร็จ: ${checkBody.error || checkRes.status}`);
+        return;
+      }
+      const totalToFix = Number(checkBody.total_to_fix || 0);
+      if (totalToFix === 0) {
+        const msg = "ตรวจสอบครบทุกไฟล์/ทุกรายการแล้ว: เวลา UTC และ UTC+7 ตรงกัน 100% (ไม่มีรายการเพี้ยน)";
+        setSyncMsg(msg);
+        window.alert(msg);
+        return;
+      }
+      const byPlatLines = ((checkBody.by_platform || []) as Array<{ platform: string; count: number }>)
+        .map((x) => `• ${x.platform}: ${fmt(x.count)} รายการ`)
+        .join("\n");
+      const sampleLines = ((checkBody.samples || []) as Array<{ platform: string; ip: string; utc_at: string; local_time: string; expected_local_time: string }>)
+        .slice(0, 5)
+        .map((s) => `  - [${s.platform}] ${s.ip}: UTC ${s.utc_at} | เดิม ${s.local_time || "-"} → ใหม่ ${s.expected_local_time}`)
+        .join("\n");
+
+      const confirmed = window.confirm(
+        `พบรายการที่เวลา UTC+7 ไม่ตรงกับเวลา UTC จากไฟล์ดิบ จำนวน ${fmt(totalToFix)} รายการ:\n` +
+          `${byPlatLines}\n\n` +
+          (sampleLines ? `ตัวอย่างรายการที่จะแก้ไข:\n${sampleLines}\n\n` : "") +
+          `ต้องการปรับแก้ทุกรายการให้ตรงกับไฟล์ดิบ (UTC + 7 ชั่วโมง) และคำนวณช่วงวันก่อเหตุ 7 วันใหม่ทั้งหมดใช่หรือไม่?`
+      );
+      if (!confirmed) {
+        setSyncMsg("");
+        return;
+      }
+      setSyncMsg(`กำลังปรับแก้เวลา UTC+7 ทั้งหมด ${fmt(totalToFix)} รายการ...`);
+      const res = await fetch("/api/admin/events/fix-utc-local", { method: "POST" });
+      const body = await res.json();
+      if (!res.ok) {
+        setSyncMsg(`ปรับแก้ไม่สำเร็จ: ${body.error || res.status}`);
+        window.alert(`ปรับแก้ไม่สำเร็จ: ${body.error || res.status}`);
+        return;
+      }
+      const doneMsg =
+        `ปรับแก้เวลา UTC+7 เสร็จสมบูรณ์!\n` +
+        `• ซ่อมเวลา UTC+7 (อิงจากเวลา UTC ไฟล์ดิบ): ${fmt(body.fixed_local_count)} รายการ\n` +
+        (Number(body.fixed_utc_count || 0) > 0 ? `• ซ่อมเวลา UTC ที่ขาดหาย: ${fmt(body.fixed_utc_count)} รายการ\n` : "") +
+        `• อัปเดตสถานะช่วงวันก่อเหตุ 7 วันใหม่: ${fmt(body.updated_window_match_count)} รายการ\n` +
+        `• ตรวจสอบซ้ำคงเหลือรายการเพี้ยน: ${fmt(body.remaining_mismatch_count)} รายการ`;
+      setSyncMsg(`ซ่อมเวลา UTC+7 สำเร็จ ${fmt(body.fixed_local_count)} รายการ (คงเหลือเพี้ยน ${fmt(body.remaining_mismatch_count)})`);
+      window.alert(doneMsg);
+      fetchEvents(true);
+    } catch {
+      setSyncMsg("เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์");
+    }
+  }
+
   async function handleCompleteCoveredCases() {
     setSyncMsg("กำลังตรวจสอบบัญชีโซเชียลที่ขอข้อมูล ISP ครบทุกช่วงวันก่อเหตุ 7 วัน (±3 วัน) ของทุก Case ID...");
     try {
@@ -1229,6 +1285,13 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
               >
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" /> อัปเดตขอ ISP ครบช่วง 7 วันแล้ว
               </button>
+              <button
+                onClick={handleFixUtcLocal}
+                className="px-3 py-1.5 rounded-lg bg-amber-950/70 hover:bg-amber-900 border border-amber-400/50 text-amber-200 flex items-center gap-1.5 font-medium"
+                title="สแกนทุกรายการในฐานข้อมูลและซ่อมเวลา UTC+7 ให้ตรงกับเวลา UTC จากไฟล์ดิบ (+7 ชั่วโมงเป๊ะทุกแถว)"
+              >
+                <Clock className="w-3.5 h-3.5 text-[#ffd000]" /> ตรวจสอบ/ซ่อมเวลา UTC+7
+              </button>
             </div>
           </div>
         )}
@@ -1298,6 +1361,12 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
                     className="px-3 py-2 rounded-lg bg-emerald-950/70 border border-emerald-400/50 text-emerald-200 flex items-center justify-center gap-1.5"
                   >
                     <CheckCircle2 className="w-4 h-4 text-emerald-300" /> ครบช่วง 7 วันแล้ว
+                  </button>
+                  <button
+                    onClick={() => { setMobileMenuOpen(false); handleFixUtcLocal(); }}
+                    className="px-3 py-2 rounded-lg bg-amber-950/70 border border-amber-400/50 text-amber-200 flex items-center justify-center gap-1.5"
+                  >
+                    <Clock className="w-4 h-4 text-[#ffd000]" /> ซ่อมเวลา UTC+7
                   </button>
                   <button
                     onClick={() => { setMobileMenuOpen(false); handleRequestSync(); }}

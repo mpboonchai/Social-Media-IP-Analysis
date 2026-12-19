@@ -101,7 +101,7 @@ function parseIpPort(value: string): { ip: string; port: number | null } | null 
 
 function parseMetaTime(value: string): string {
   const raw = String(value || "").replace(/\s+/g, " ").trim();
-  const exact = raw.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?\s*(?:UTC|Z|\+00(?::?00)?)$/i);
+  const exact = raw.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:\s*(?:UTC|Z|\+00(?::?00)?))?$/i);
   if (exact) {
     const parsed = new Date(
       Date.UTC(Number(exact[1]), Number(exact[2]) - 1, Number(exact[3]), Number(exact[4]), Number(exact[5]), Number(exact[6]))

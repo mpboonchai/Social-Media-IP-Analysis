@@ -95,7 +95,7 @@ export function classifyIpNetworkCategory(
       /ais[\s_-]*fibre|aisfibre|ais[\s_-]*corporate|\bsbn\b|trueinternet|truenet|truebb|true_bb|true-consumer|truewifi|true-corporate|true\s+internet|shasta-adslfix|triple\s*t|\b3bb\b|tttbb|totnet|tot-net|tot-as|tot-ap|tot\s+public|cat-bb|cat\s+broadband|nt1-bb|cat-isp-net|cat-east|cat-south|ntpcl|csloxinfo|cs\s*loxinfo|\buih\b|united\s+information\s+highway|symphony|jastel|moe-th|uninet|de-th-corp|de-corp/.test(
         combined
       ) &&
-      !/tot[\s_-]*mobile|cat-my/i.test(combined)
+      !/ais[\s_-]*mobile|tot[\s_-]*mobile|cat-my/i.test(combined)
     ) {
       return "HOME_TH";
     }
@@ -126,6 +126,9 @@ export function resolveIpCategoryMeta(opts: {
   ip_type?: string | null;
 }): IpCategoryMeta {
   if (Number(opts.no_ip_data)) return IP_CATEGORY_META.UNKNOWN;
+  if (/ais[\s_-]*mobile/i.test(String(opts.network || ""))) {
+    return IP_CATEGORY_META.MOBILE_TH;
+  }
   const raw = String(opts.network_category || "").trim().toUpperCase() as IpCategoryCode;
   if (raw && raw in IP_CATEGORY_META) {
     return IP_CATEGORY_META[raw];

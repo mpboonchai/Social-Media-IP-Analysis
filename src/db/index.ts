@@ -24,8 +24,9 @@ export function getPool(): mysql.Pool {
   return globalForDb.mysqlPool;
 }
 
+type ExecuteParams = Parameters<mysql.Pool["execute"]>[1];
+
 export async function query<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [rows] = await getPool().execute(sql, params as any);
+  const [rows] = await getPool().execute(sql, params as ExecuteParams);
   return rows as T[];
 }

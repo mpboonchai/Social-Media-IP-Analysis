@@ -44,6 +44,7 @@ import CaseIdLinks from "./CaseIdLinks";
 import SubpoenaBoardView from "./SubpoenaBoardView";
 import ExpiryUrgencyView from "./ExpiryUrgencyView";
 import CrossCaseGraphView from "./CrossCaseGraphView";
+import TabErrorBoundary from "./TabErrorBoundary";
 import { formatDateDMY, formatDateTimeDMY, getCaseWindowHighlight, isTrueDtacOver20dResult } from "@/lib/date-format";
 import { IP_CATEGORY_META, resolveIpCategoryMeta } from "@/lib/ip-category";
 
@@ -1958,75 +1959,91 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
 
         {/* ==================== DATA SECTION: 9 VIEWS ==================== */}
         {activeView === "analytics" ? (
-          <CountryIspStatsView filterQuery={buildFilterQuery().toString()} />
+          <TabErrorBoundary tabName="สถิติประเทศ & ISP">
+            <CountryIspStatsView filterQuery={buildFilterQuery().toString()} />
+          </TabErrorBoundary>
         ) : activeView === "urgency" ? (
-          <ExpiryUrgencyView
-            isAdmin={user.role === "master_admin"}
-            onOpenCaseDossier={(cid) => setDossierModalCaseId(cid)}
-            onSubpoenaCommitted={() => fetchEvents(true)}
-          />
+          <TabErrorBoundary tabName="คิวงานด่วน IP ใกล้หมดอายุ">
+            <ExpiryUrgencyView
+              isAdmin={user.role === "master_admin"}
+              onOpenCaseDossier={(cid) => setDossierModalCaseId(cid)}
+              onSubpoenaCommitted={() => fetchEvents(true)}
+            />
+          </TabErrorBoundary>
         ) : activeView === "subpoena_board" ? (
-          <SubpoenaBoardView
-            isAdmin={user.role === "master_admin"}
-            onOpenCaseDossier={(cid) => setDossierModalCaseId(cid)}
-            onStatusUpdated={() => fetchEvents(true)}
-          />
+          <TabErrorBoundary tabName="กระดานติดตามหมายเรียก">
+            <SubpoenaBoardView
+              isAdmin={user.role === "master_admin"}
+              onOpenCaseDossier={(cid) => setDossierModalCaseId(cid)}
+              onStatusUpdated={() => fetchEvents(true)}
+            />
+          </TabErrorBoundary>
         ) : activeView === "cross_case" ? (
-          <CrossCaseGraphView
-            onOpenCaseDossier={(cid) => setDossierModalCaseId(cid)}
-            onJumpToSearch={(q) => {
-              setSearch(q);
-              setDebouncedSearch(q);
-              setOffset(0);
-              setActiveView("dashboard");
-            }}
-          />
+          <TabErrorBoundary tabName="สืบโยงข้ามเคส">
+            <CrossCaseGraphView
+              onOpenCaseDossier={(cid) => setDossierModalCaseId(cid)}
+              onJumpToSearch={(q) => {
+                setSearch(q);
+                setDebouncedSearch(q);
+                setOffset(0);
+                setActiveView("dashboard");
+              }}
+            />
+          </TabErrorBoundary>
         ) : activeView === "dossier" ? (
-          <CaseDossierView
-            mode="tab"
-            isAdmin={user.role === "master_admin"}
-            onJumpToAccount={(accName) => {
-              setSearch(accName);
-              setDebouncedSearch(accName);
-              setOffset(0);
-              setActiveView("dashboard");
-            }}
-          />
+          <TabErrorBoundary tabName="แฟ้มสรุปคดี">
+            <CaseDossierView
+              mode="tab"
+              isAdmin={user.role === "master_admin"}
+              onJumpToAccount={(accName) => {
+                setSearch(accName);
+                setDebouncedSearch(accName);
+                setOffset(0);
+                setActiveView("dashboard");
+              }}
+            />
+          </TabErrorBoundary>
         ) : activeView === "scammers" ? (
-          <ScammerCasesSheet
-            isAdmin={user.role === "master_admin"}
-            onOpenImport={() => {
-              setCasesMsg("");
-              setCasesOpen(true);
-            }}
-            onOpenCaseDossier={(cid) => setDossierModalCaseId(cid)}
-          />
+          <TabErrorBoundary tabName="รายการเคส Scammer">
+            <ScammerCasesSheet
+              isAdmin={user.role === "master_admin"}
+              onOpenImport={() => {
+                setCasesMsg("");
+                setCasesOpen(true);
+              }}
+              onOpenCaseDossier={(cid) => setDossierModalCaseId(cid)}
+            />
+          </TabErrorBoundary>
         ) : activeView === "admins" ? (
-          <PageAdminsView
-            onJumpToAccount={(accName) => {
-              setSearch(accName);
-              setDebouncedSearch(accName);
-              setOffset(0);
-              setActiveView("dashboard");
-            }}
-            onOpenCaseDossier={(cid) => setDossierModalCaseId(cid)}
-          />
+          <TabErrorBoundary tabName="แอดมินเพจ/บัญชี">
+            <PageAdminsView
+              onJumpToAccount={(accName) => {
+                setSearch(accName);
+                setDebouncedSearch(accName);
+                setOffset(0);
+                setActiveView("dashboard");
+              }}
+              onOpenCaseDossier={(cid) => setDossierModalCaseId(cid)}
+            />
+          </TabErrorBoundary>
         ) : activeView === "excel" ? (
-          <ExcelManagerView
-            records={data?.records || []}
-            totalFilteredCount={Number(data?.pagination.total || 0)}
-            filterQuery={buildFilterQuery().toString()}
-            isAdmin={user.role === "master_admin"}
-            sortBy={sortBy}
-            sortDir={sortDir}
-            onSort={handleSort}
-            colFilters={colFilters}
-            onColFilterChange={handleColFilterChange}
-            onSaved={() => fetchEvents(true)}
-            onExportCsv={handleExportCsv}
-            onExportExcel={handleExportExcel}
-            onOpenCaseDossier={(cid) => setDossierModalCaseId(cid)}
-          />
+          <TabErrorBoundary tabName="จัดการข้อมูลแบบ Excel">
+            <ExcelManagerView
+              records={data?.records || []}
+              totalFilteredCount={Number(data?.pagination.total || 0)}
+              filterQuery={buildFilterQuery().toString()}
+              isAdmin={user.role === "master_admin"}
+              sortBy={sortBy}
+              sortDir={sortDir}
+              onSort={handleSort}
+              colFilters={colFilters}
+              onColFilterChange={handleColFilterChange}
+              onSaved={() => fetchEvents(true)}
+              onExportCsv={handleExportCsv}
+              onExportExcel={handleExportExcel}
+              onOpenCaseDossier={(cid) => setDossierModalCaseId(cid)}
+            />
+          </TabErrorBoundary>
         ) : (
           <section className="rounded-xl bg-[#0a1d45] border border-[#1d3a78] overflow-hidden">
             <div className="px-4 py-3 border-b border-[#1d3a78] flex flex-wrap items-center justify-between gap-2 bg-[#071638]">

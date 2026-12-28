@@ -146,6 +146,11 @@ export async function POST(req: NextRequest) {
   const platformHint = String(form.get("platform_hint") || "auto").trim();
   const files = form.getAll("files").filter((f): f is File => f instanceof File);
   if (!files.length) return NextResponse.json({ error: "no_files" }, { status: 400 });
+  if (files.length > 100) {
+    return NextResponse.json({ error: "รองรับอัปโหลดสูงสุด 100 ไฟล์ต่อครั้ง" }, { status: 400 });
+  }
+  const MAX_ZIP_BYTES = 50 * 1024 * 1024;
+  const MAX_ZIP_ENTRIES = 500;
 
   const pool = getPool();
   const casesTokenIndex = await getCasesTokenIndex(pool);
@@ -168,6 +173,33 @@ export async function POST(req: NextRequest) {
   for (const file of files) {
     let batchId: number | null = null;
     try {
+      if (!/\.zip$/i.test(file.name)) {
+        summary.push({
+          filename: file.name,
+          platform: "Unknown",
+          parser_used: "rejected",
+          status: "error",
+          records: 0,
+          unique_ips: 0,
+          scammer_matched: 0,
+          error: "อนุญาตเฉพาะไฟล์ .zip เท่านั้น",
+        });
+        continue;
+      }
+      if (file.size > MAX_ZIP_BYTES) {
+        summary.push({
+          filename: file.name,
+          platform: "Unknown",
+          parser_used: "rejected",
+          status: "error",
+          records: 0,
+          unique_ips: 0,
+          scammer_matched: 0,
+          error: "ขนาดไฟล์เกินขีดจำกัด 50 MB",
+        });
+        continue;
+      }
+
       const buf = Buffer.from(await file.arrayBuffer());
       const shaHex = crypto.createHash("sha256").update(buf).digest("hex");
       const shaBuf = Buffer.from(shaHex, "hex");
@@ -193,7 +225,11 @@ export async function POST(req: NextRequest) {
       }
 
       const zip = await JSZip.loadAsync(buf);
-      const names = Object.keys(zip.files).map((n) => n.replace(/\\/g, "/"));
+      const entryNames = Object.keys(zip.files);
+      if (entryNames.length > MAX_ZIP_ENTRIES) {
+        throw new Error(`ไฟล์ ZIP มีจำนวนไฟล์ย่อยเกินขีดจำกัด (${entryNames.length}/${MAX_ZIP_ENTRIES})`);
+      }
+      const names = entryNames.map((n) => n.replace(/\\/g, "/"));
       const hasMetaHtml = names.some((n) => /(^|\/)records?\.html$/i.test(n) || /preservation/i.test(n));
       const isMeta =
         platformHint === "META"

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import type mysql from "mysql2/promise";
 import { getPool } from "@/db";
-import { getSessionUser } from "@/lib/auth";
+import { getSessionUser, invalidateUserSessionCache } from "@/lib/auth";
 
 export async function PATCH(
   req: NextRequest,
@@ -60,5 +60,6 @@ export async function PATCH(
   if (res.affectedRows === 0) {
     return NextResponse.json({ error: "user_not_found" }, { status: 404 });
   }
+  invalidateUserSessionCache(cleanUser);
   return NextResponse.json({ ok: true });
 }

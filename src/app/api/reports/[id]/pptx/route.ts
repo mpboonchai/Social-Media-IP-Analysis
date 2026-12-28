@@ -93,11 +93,11 @@ export async function GET(
   // Slide 8: Country Distribution
   sl = pptx.addSlide();
   addFrame(sl, 8, "การกระจาย IP ตามประเทศ (RDAP)");
-  const countries = (r.countries || []).slice(0, 10);
+  const countries = ((r.countries || []) as Array<{ label?: unknown; value?: unknown }>).slice(0, 10);
   if (countries.length) {
     sl.addChart(
       pptx.ChartType.bar,
-      [{ name: "Unique IP", labels: countries.map((c: any) => String(c.label)), values: countries.map((c: any) => Number(c.value)) }],
+      [{ name: "Unique IP", labels: countries.map((c) => String(c.label)), values: countries.map((c) => Number(c.value)) }],
       { x: 0.65, y: 1.35, w: 7.6, h: 5.3, catAxisLabelColor: "A7C0CF", valAxisLabelColor: "A7C0CF", showLegend: false, chartColors: ["35D0BA"], showValue: true }
     );
   }
@@ -110,11 +110,11 @@ export async function GET(
   // Slide 9: Top ISP
   sl = pptx.addSlide();
   addFrame(sl, 9, "เครือข่ายที่พบมากที่สุด (Top ISP by Unique IP)");
-  const nets = (r.networks || []).slice(0, 10);
+  const nets = ((r.networks || []) as Array<{ label?: unknown; unique_ips?: unknown }>).slice(0, 10);
   if (nets.length) {
     sl.addChart(
       pptx.ChartType.bar,
-      [{ name: "Unique IP", labels: nets.map((x: any) => String(x.label)), values: nets.map((x: any) => Number(x.unique_ips)) }],
+      [{ name: "Unique IP", labels: nets.map((x) => String(x.label)), values: nets.map((x) => Number(x.unique_ips)) }],
       { x: 0.65, y: 1.35, w: 12.0, h: 5.4, catAxisLabelColor: "A7C0CF", valAxisLabelColor: "A7C0CF", showLegend: false, chartColors: ["4AA8FF"], showValue: true }
     );
   }
@@ -122,11 +122,11 @@ export async function GET(
   // Slide 10: Top Foreign ISP
   sl = pptx.addSlide();
   addFrame(sl, 10, "เครือข่าย IP ต่างประเทศที่พบมากที่สุด");
-  const fnets = (r.foreign_networks || []).slice(0, 10);
+  const fnets = ((r.foreign_networks || []) as Array<{ label?: unknown; unique_ips?: unknown }>).slice(0, 10);
   if (fnets.length) {
     sl.addChart(
       pptx.ChartType.bar,
-      [{ name: "Unique IP", labels: fnets.map((x: any) => String(x.label)), values: fnets.map((x: any) => Number(x.unique_ips)) }],
+      [{ name: "Unique IP", labels: fnets.map((x) => String(x.label)), values: fnets.map((x) => Number(x.unique_ips)) }],
       { x: 0.65, y: 1.35, w: 12.0, h: 5.4, catAxisLabelColor: "A7C0CF", valAxisLabelColor: "A7C0CF", showLegend: false, chartColors: ["FFB84D"], showValue: true }
     );
   } else {
@@ -136,13 +136,13 @@ export async function GET(
   // Slide 11: Timeline
   sl = pptx.addSlide();
   addFrame(sl, 11, "กิจกรรม IP รายวัน (UTC+7)");
-  const days = (r.timeline || []).slice(-31);
+  const days = ((r.timeline || []) as Array<{ day?: unknown; events?: unknown; unique_ips?: unknown }>).slice(-31);
   if (days.length) {
     sl.addChart(
       pptx.ChartType.line,
       [
-        { name: "Events", labels: days.map((d: any) => String(d.day)), values: days.map((d: any) => Number(d.events)) },
-        { name: "Unique IP", labels: days.map((d: any) => String(d.day)), values: days.map((d: any) => Number(d.unique_ips)) },
+        { name: "Events", labels: days.map((d) => String(d.day)), values: days.map((d) => Number(d.events)) },
+        { name: "Unique IP", labels: days.map((d) => String(d.day)), values: days.map((d) => Number(d.unique_ips)) },
       ],
       { x: 0.65, y: 1.35, w: 12.0, h: 5.4, catAxisLabelColor: "A7C0CF", valAxisLabelColor: "A7C0CF", showLegend: true, legendPos: "b", legendColor: "D7EAF2", chartColors: ["35D0BA", "4AA8FF"] }
     );
@@ -151,8 +151,8 @@ export async function GET(
   // Slide 12: Shared IPs
   sl = pptx.addSlide();
   addFrame(sl, 12, "ความเชื่อมโยงบัญชีและ IP (Shared IPs)");
-  const shared = (r.shared_ips || []).slice(0, 10);
-  shared.forEach((x: any, i: number) => {
+  const shared = ((r.shared_ips || []) as Array<{ ip?: unknown; accounts?: unknown; network?: unknown; country?: unknown }>).slice(0, 10);
+  shared.forEach((x, i: number) => {
     const y = 1.3 + i * 0.48;
     sl.addText(String(x.ip), { x: 0.7, y, w: 2.6, h: 0.3, fontSize: 10, bold: true, color: "35D0BA" });
     sl.addText(`${fmt(x.accounts)} บัญชี`, { x: 3.4, y, w: 1.4, h: 0.3, fontSize: 10, color: "FFFFFF" });

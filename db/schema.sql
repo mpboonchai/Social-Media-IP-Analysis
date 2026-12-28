@@ -109,11 +109,14 @@ CREATE TABLE IF NOT EXISTS rdap_networks (
   network_name VARCHAR(255) NOT NULL DEFAULT '',
   owner_name VARCHAR(255) NOT NULL DEFAULT '',
   ip_type VARCHAR(100) NOT NULL DEFAULT '',
+  network_category VARCHAR(32) NOT NULL DEFAULT 'UNKNOWN',
+  isp_group VARCHAR(120) NOT NULL DEFAULT '',
   fetched_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_ip_range (ip_version, from_ip_bin, to_ip_bin),
   INDEX idx_range_lookup (ip_version, from_ip_bin, to_ip_bin),
   INDEX idx_rdap_country (country),
-  INDEX idx_rdap_network (network_name(191))
+  INDEX idx_rdap_network (network_name(191)),
+  INDEX idx_rdap_category (network_category)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS ip_events (
@@ -211,3 +214,37 @@ CREATE TABLE IF NOT EXISTS report_snapshots (
   generated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX idx_report_date (generated_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS subpoena_letters (
+  letter_number VARCHAR(100) PRIMARY KEY,
+  issue_date DATE NULL,
+  due_date DATE NULL,
+  sent_at DATETIME NULL,
+  follow_up_count INT UNSIGNED NOT NULL DEFAULT 0,
+  last_follow_up_at DATETIME NULL,
+  notes TEXT NULL,
+  updated_by VARCHAR(100) NOT NULL DEFAULT '',
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_subpoena_due (due_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS isp_contacts (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  provider_code VARCHAR(32) NOT NULL UNIQUE,
+  provider_name VARCHAR(255) NOT NULL,
+  category VARCHAR(100) NOT NULL DEFAULT '',
+  is_thai_isp TINYINT(1) NOT NULL DEFAULT 0,
+  recipient VARCHAR(500) NOT NULL DEFAULT '',
+  email_recipient VARCHAR(500) NOT NULL DEFAULT '',
+  head_office_address TEXT NULL,
+  aliases TEXT NULL,
+  primary_channel VARCHAR(100) NOT NULL DEFAULT '',
+  email_to VARCHAR(500) NOT NULL DEFAULT '',
+  email_cc VARCHAR(500) NOT NULL DEFAULT '',
+  email_subject_template VARCHAR(500) NOT NULL DEFAULT '',
+  email_body_template TEXT NULL,
+  language VARCHAR(8) NOT NULL DEFAULT 'TH',
+  notes TEXT NULL,
+  INDEX idx_isp_thai (is_thai_isp)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+

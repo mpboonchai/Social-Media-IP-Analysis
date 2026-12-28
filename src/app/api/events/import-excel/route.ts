@@ -30,6 +30,12 @@ export async function POST(req: NextRequest) {
   if (!(file instanceof File)) {
     return NextResponse.json({ error: "no_file" }, { status: 400 });
   }
+  if (!/\.xlsx$/i.test(file.name)) {
+    return NextResponse.json({ error: "อนุญาตเฉพาะไฟล์ .xlsx เท่านั้น" }, { status: 400 });
+  }
+  if (file.size > 25 * 1024 * 1024) {
+    return NextResponse.json({ error: "ขนาดไฟล์ Excel เกินขีดจำกัด 25 MB" }, { status: 400 });
+  }
 
   const buf = await file.arrayBuffer();
   const wb = new ExcelJS.Workbook();

@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
 import { cookies } from "next/headers";
+import type mysql from "mysql2/promise";
+import { getPool } from "@/db";
 
 export interface SessionUser {
   id: number;
@@ -10,6 +12,35 @@ export interface SessionUser {
 
 const COOKIE_NAME = "smip_session";
 const TTL_SECONDS = 60 * 60 * 12; // 12 hours
+const USER_CHECK_TTL_MS = 30_000; // 30 seconds
+
+interface CachedUserStatus {
+  active: boolean;
+  approved: boolean;
+  role: "master_admin" | "viewer";
+  display_name: string;
+  expiresAt: number;
+}
+
+const globalAuthCache = globalThis as unknown as {
+  userStatusCache?: Map<number, CachedUserStatus>;
+};
+
+function getUserStatusCache(): Map<number, CachedUserStatus> {
+  if (!globalAuthCache.userStatusCache) {
+    globalAuthCache.userStatusCache = new Map();
+  }
+  return globalAuthCache.userStatusCache;
+}
+
+export function invalidateUserSessionCache(usernameOrId?: number | string): void {
+  const map = getUserStatusCache();
+  if (typeof usernameOrId === "number") {
+    map.delete(usernameOrId);
+  } else {
+    map.clear();
+  }
+}
 
 function getSecret(): string {
   const secret = process.env.SESSION_SECRET;
@@ -55,7 +86,51 @@ export function verifySessionToken(token: string | undefined): SessionUser | nul
 
 export async function getSessionUser(): Promise<SessionUser | null> {
   const store = await cookies();
-  return verifySessionToken(store.get(COOKIE_NAME)?.value);
+  const session = verifySessionToken(store.get(COOKIE_NAME)?.value);
+  if (!session || !Number.isFinite(session.id) || session.id <= 0) return null;
+
+  const cache = getUserStatusCache();
+  const now = Date.now();
+  const cached = cache.get(session.id);
+  if (cached && now < cached.expiresAt) {
+    if (!cached.active || !cached.approved) return null;
+    return { ...session, role: cached.role, display_name: cached.display_name };
+  }
+
+  try {
+    const [rows] = await getPool().execute<mysql.RowDataPacket[]>(
+      `SELECT role, approved, active, display_name FROM users WHERE id = ? LIMIT 1`,
+      [session.id]
+    );
+    if (!rows.length) {
+      cache.set(session.id, {
+        active: false,
+        approved: false,
+        role: "viewer",
+        display_name: session.display_name,
+        expiresAt: now + USER_CHECK_TTL_MS,
+      });
+      return null;
+    }
+    const r = rows[0];
+    const status: CachedUserStatus = {
+      active: Boolean(Number(r.active)),
+      approved: Boolean(Number(r.approved)),
+      role: r.role === "master_admin" ? "master_admin" : "viewer",
+      display_name: String(r.display_name || session.display_name),
+      expiresAt: now + USER_CHECK_TTL_MS,
+    };
+    if (cache.size >= 500) {
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) cache.delete(oldest);
+    }
+    cache.set(session.id, status);
+    if (!status.active || !status.approved) return null;
+    return { ...session, role: status.role, display_name: status.display_name };
+  } catch {
+    // Fallback to verified HMAC token if transient DB hiccup occurs
+    return session;
+  }
 }
 
 export const SESSION_COOKIE_NAME = COOKIE_NAME;

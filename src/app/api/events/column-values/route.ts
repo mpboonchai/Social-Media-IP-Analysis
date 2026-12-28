@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import type mysql from "mysql2/promise";
 import { getPool } from "@/db";
 import { getSessionUser } from "@/lib/auth";
+import { ipToBuffer } from "@/lib/ip-utils";
 
 interface CacheEntry {
   values: string[];
@@ -136,19 +137,35 @@ export async function GET(req: NextRequest) {
       params = q ? [like, limit] : [limit];
       break;
 
-    case "local_date":
-      sql = q
-        ? `SELECT DISTINCT DATE_FORMAT(event_local, '%Y-%m-%d') AS val FROM ip_events WHERE event_local IS NOT NULL AND DATE_FORMAT(event_local, '%Y-%m-%d') LIKE ? ORDER BY val DESC LIMIT ?`
-        : `SELECT DISTINCT DATE_FORMAT(event_local, '%Y-%m-%d') AS val FROM ip_events WHERE event_local IS NOT NULL ORDER BY val DESC LIMIT ?`;
-      params = q ? [like, limit] : [limit];
+    case "local_date": {
+      if (q && /^\d{4}-\d{2}-\d{2}$/.test(q)) {
+        sql = `SELECT DISTINCT DATE_FORMAT(event_local, '%Y-%m-%d') AS val FROM ip_events WHERE event_local >= ? AND event_local < DATE_ADD(?, INTERVAL 1 DAY) ORDER BY val DESC LIMIT ?`;
+        params = [`${q} 00:00:00`, `${q} 00:00:00`, limit];
+      } else if (q && /^\d{4}-\d{2}$/.test(q)) {
+        sql = `SELECT DISTINCT DATE_FORMAT(event_local, '%Y-%m-%d') AS val FROM ip_events WHERE event_local >= ? AND event_local < DATE_ADD(?, INTERVAL 1 MONTH) ORDER BY val DESC LIMIT ?`;
+        params = [`${q}-01 00:00:00`, `${q}-01 00:00:00`, limit];
+      } else {
+        sql = q
+          ? `SELECT DISTINCT DATE_FORMAT(event_local, '%Y-%m-%d') AS val FROM ip_events WHERE event_local IS NOT NULL AND DATE_FORMAT(event_local, '%Y-%m-%d') LIKE ? ORDER BY val DESC LIMIT ?`
+          : `SELECT DISTINCT DATE_FORMAT(event_local, '%Y-%m-%d') AS val FROM ip_events WHERE event_local IS NOT NULL ORDER BY val DESC LIMIT ?`;
+        params = q ? [like, limit] : [limit];
+      }
       break;
+    }
 
-    case "ip":
-      sql = q
-        ? `SELECT DISTINCT INET6_NTOA(ip_bin) AS val FROM ip_events WHERE ip_bin IS NOT NULL AND INET6_NTOA(ip_bin) LIKE ? ORDER BY val ASC LIMIT ?`
-        : `SELECT DISTINCT INET6_NTOA(ip_bin) AS val FROM ip_events WHERE ip_bin IS NOT NULL LIMIT ?`;
-      params = q ? [like, limit] : [limit];
+    case "ip": {
+      const exactIp = q ? ipToBuffer(q) : null;
+      if (exactIp) {
+        sql = `SELECT DISTINCT INET6_NTOA(ip_bin) AS val FROM ip_events WHERE ip_bin = ? LIMIT 1`;
+        params = [exactIp.buf];
+      } else {
+        sql = q
+          ? `SELECT DISTINCT INET6_NTOA(ip_bin) AS val FROM ip_events WHERE ip_bin IS NOT NULL AND INET6_NTOA(ip_bin) LIKE ? ORDER BY val ASC LIMIT ?`
+          : `SELECT DISTINCT INET6_NTOA(ip_bin) AS val FROM ip_events WHERE ip_bin IS NOT NULL LIMIT ?`;
+        params = q ? [like, limit] : [limit];
+      }
       break;
+    }
 
     default:
       return NextResponse.json({ values: [], source: "unknown_column" });

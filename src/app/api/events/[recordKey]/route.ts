@@ -55,6 +55,13 @@ export async function PATCH(
     ["entity_phone", 250],
     ["entity_payment", 1000],
     ["entity_account_no", 500],
+    ["access_service", 100],
+    ["access_datetime_local", 50],
+    ["access_ip", 45],
+    ["access_remote_port", 20],
+    ["access_ip_country", 100],
+    ["access_network", 255],
+    ["access_isp", 255],
   ];
   for (const [f, maxLen] of strFields) {
     if (has(f)) {

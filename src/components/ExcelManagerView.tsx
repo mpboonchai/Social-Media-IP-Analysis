@@ -54,6 +54,17 @@ export interface ExcelEventRow {
   entity_address?: string;
   entity_email?: string;
   entity_phone?: string;
+  entity_payment?: string;
+  entity_account_no?: string;
+  access_service?: string;
+  access_datetime_local?: string;
+  access_ip?: string;
+  access_remote_port?: string;
+  access_ip_country?: string;
+  access_network?: string;
+  access_isp?: string;
+  updated_by?: string;
+  updated_at?: string;
 }
 
 export type ColFilterKey =
@@ -84,8 +95,21 @@ interface RowDraft {
   no_ip_request_needed: boolean;
   letter_number: string;
   result: string;
+  entity_user_id: string;
   entity_name: string;
+  entity_country: string;
+  entity_address: string;
+  entity_email: string;
   entity_phone: string;
+  entity_payment: string;
+  entity_account_no: string;
+  access_service: string;
+  access_datetime_local: string;
+  access_ip: string;
+  access_remote_port: string;
+  access_ip_country: string;
+  access_network: string;
+  access_isp: string;
 }
 
 interface ExcelManagerViewProps {
@@ -147,8 +171,21 @@ export default function ExcelManagerView({
       no_ip_request_needed: Boolean(row.no_ip_request_needed),
       letter_number: row.letter_number || "",
       result: row.result || "",
+      entity_user_id: row.entity_user_id || "",
       entity_name: row.entity_name || "",
+      entity_country: row.entity_country || "",
+      entity_address: row.entity_address || "",
+      entity_email: row.entity_email || "",
       entity_phone: row.entity_phone || "",
+      entity_payment: row.entity_payment || "",
+      entity_account_no: row.entity_account_no || "",
+      access_service: row.access_service || "",
+      access_datetime_local: row.access_datetime_local || "",
+      access_ip: row.access_ip || "",
+      access_remote_port: row.access_remote_port || "",
+      access_ip_country: row.access_ip_country || "",
+      access_network: row.access_network || "",
+      access_isp: row.access_isp || "",
     };
   }
 
@@ -206,6 +243,8 @@ export default function ExcelManagerView({
       setSelectedKeys([]);
       setStatusMsg(`บันทึกสำเร็จ ${body.updated} แถวเรียบร้อยแล้ว`);
       onSaved();
+    } catch {
+      setStatusMsg("บันทึกไม่สำเร็จ: ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองใหม่อีกครั้ง");
     } finally {
       setSaving(false);
     }
@@ -240,7 +279,11 @@ export default function ExcelManagerView({
       "record_key", "เวลา UTC+7", "เวลา UTC", "แพลตฟอร์ม", "IT No.", "Target ID", "INST ID", "TPO code",
       "เคส Scammer", "วันที่รับแจ้ง", "ทีม", "บัญชี", "ประเภท Meta", "Page Admin", "IP", "Port", "IP Type",
       "กลุ่มประเภท IP", "เครือข่าย", "Owner", "ประเทศ", "From IP", "To IP", "Source ZIP", "Source PDF",
-      "ขอไม่ได้", "ขอแล้ว", "ตอบกลับ", "ได้รับ", "ไม่ต้องขอ", "เลขหนังสือ", "ผลลัพธ์", "ชื่อผู้จดทะเบียน", "เบอร์โทร"
+      "ขอไม่ได้", "ขอแล้ว", "ตอบกลับ", "ได้รับ", "ไม่ต้องขอ", "เลขหนังสือ", "ผลลัพธ์",
+      "User ID (Entity)", "ชื่อผู้จดทะเบียน", "ประเทศผู้จดทะเบียน", "ที่อยู่", "อีเมล", "เบอร์โทร",
+      "การชำระเงิน (Payment)", "เลขที่บัญชี (Account No.)",
+      "Access Service", "Access วันเวลา (UTC+7)", "Access IP", "Access Port",
+      "Access ประเทศ", "Access Network", "Access ISP"
     ];
     const lines = [headers.join("\t")];
     for (const r of records) {
@@ -259,7 +302,11 @@ export default function ExcelManagerView({
         r.ip || "", r.port ?? "", r.ip_type || "", catMeta.exportLabel, r.network || "", r.owner || "", r.country || "", r.from_ip || "", r.to_ip || "",
         r.source_zip || "", r.source_pdf || "",
         d.unavailable ? "1" : "0", d.requested ? "1" : "0", d.replied ? "1" : "0", d.received ? "1" : "0", d.no_ip_request_needed ? "1" : "0",
-        d.letter_number, d.result, d.entity_name, d.entity_phone
+        d.letter_number, d.result,
+        d.entity_user_id, d.entity_name, d.entity_country, d.entity_address, d.entity_email, d.entity_phone,
+        d.entity_payment, d.entity_account_no,
+        d.access_service, d.access_datetime_local, d.access_ip, d.access_remote_port,
+        d.access_ip_country, d.access_network, d.access_isp
       ].join("\t"));
     }
     navigator.clipboard.writeText(lines.join("\n"));
@@ -599,8 +646,23 @@ export default function ExcelManagerView({
                   </div>
                 </th>
                 <th className="px-2.5 py-2.5 border-r border-[#1a346e] min-w-[180px]">ผลลัพธ์ / หมายเหตุ</th>
-                <th className="px-2.5 py-2.5 border-r border-[#1a346e] min-w-[160px]">ชื่อผู้จดทะเบียน / Entity</th>
-                <th className="px-2.5 py-2.5 min-w-[130px]">เบอร์โทร</th>
+                {/* ข้อมูลตัวตนผู้จดทะเบียนที่ได้รับตอบกลับ (Entity) */}
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[140px]">User ID / เลขประจำตัว</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[170px]">ชื่อผู้จดทะเบียน / Entity</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[120px]">ประเทศผู้จดทะเบียน</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[220px]">ที่อยู่ผู้จดทะเบียน</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[170px]">อีเมล</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[130px]">เบอร์โทร</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[160px]">การชำระเงิน (Payment)</th>
+                <th className="px-2.5 py-2.5 border-r-2 border-r-emerald-500/40 bg-emerald-950/40 text-emerald-200 min-w-[160px]">เลขที่บัญชี (Account No.)</th>
+                {/* ข้อมูล Access IP ขั้นที่ 2 */}
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-sky-950/40 text-sky-200 min-w-[130px]">Access Service</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-sky-950/40 text-sky-200 min-w-[165px]">Access วันเวลา (UTC+7)</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-sky-950/40 text-sky-200 min-w-[145px]">Access IP</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-sky-950/40 text-sky-200 min-w-[95px]">Access Port</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-sky-950/40 text-sky-200 min-w-[115px]">Access ประเทศ</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-sky-950/40 text-sky-200 min-w-[165px]">Access Network</th>
+                <th className="px-2.5 py-2.5 bg-sky-950/40 text-sky-200 min-w-[165px]">Access ISP</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#163066]">
@@ -763,6 +825,17 @@ export default function ExcelManagerView({
                         className="w-full bg-[#05112b] border border-transparent focus:border-[#ffd000] rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60"
                       />
                     </td>
+                    {/* ข้อมูลตัวตนผู้จดทะเบียนที่ได้รับตอบกลับ (Entity) */}
+                    <td className="px-1.5 py-1 border-r border-[#163066]">
+                      <input
+                        type="text"
+                        disabled={!isAdmin}
+                        value={d.entity_user_id}
+                        onChange={(e) => updateCell(row, "entity_user_id", e.target.value)}
+                        placeholder="User ID / เลขบัตร..."
+                        className="w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60"
+                      />
+                    </td>
                     <td className="px-1.5 py-1 border-r border-[#163066]">
                       <input
                         type="text"
@@ -770,17 +843,138 @@ export default function ExcelManagerView({
                         value={d.entity_name}
                         onChange={(e) => updateCell(row, "entity_name", e.target.value)}
                         placeholder="ชื่อ-สกุล / บริษัท..."
-                        className="w-full bg-[#05112b] border border-transparent focus:border-[#ffd000] rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60"
+                        className="w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60"
                       />
                     </td>
-                    <td className="px-1.5 py-1">
+                    <td className="px-1.5 py-1 border-r border-[#163066]">
+                      <input
+                        type="text"
+                        disabled={!isAdmin}
+                        value={d.entity_country}
+                        onChange={(e) => updateCell(row, "entity_country", e.target.value)}
+                        placeholder="ประเทศ..."
+                        className="w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60"
+                      />
+                    </td>
+                    <td className="px-1.5 py-1 border-r border-[#163066]">
+                      <input
+                        type="text"
+                        disabled={!isAdmin}
+                        value={d.entity_address}
+                        onChange={(e) => updateCell(row, "entity_address", e.target.value)}
+                        placeholder="ที่อยู่..."
+                        className="w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60"
+                      />
+                    </td>
+                    <td className="px-1.5 py-1 border-r border-[#163066]">
+                      <input
+                        type="text"
+                        disabled={!isAdmin}
+                        value={d.entity_email}
+                        onChange={(e) => updateCell(row, "entity_email", e.target.value)}
+                        placeholder="email@domain..."
+                        className="w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60"
+                      />
+                    </td>
+                    <td className="px-1.5 py-1 border-r border-[#163066]">
                       <input
                         type="text"
                         disabled={!isAdmin}
                         value={d.entity_phone}
                         onChange={(e) => updateCell(row, "entity_phone", e.target.value)}
                         placeholder="08x-xxx-xxxx"
-                        className="w-full bg-[#05112b] border border-transparent focus:border-[#ffd000] rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60"
+                        className="w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60"
+                      />
+                    </td>
+                    <td className="px-1.5 py-1 border-r border-[#163066]">
+                      <input
+                        type="text"
+                        disabled={!isAdmin}
+                        value={d.entity_payment}
+                        onChange={(e) => updateCell(row, "entity_payment", e.target.value)}
+                        placeholder="ช่องทางชำระเงิน..."
+                        className="w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60"
+                      />
+                    </td>
+                    <td className="px-1.5 py-1 border-r-2 border-r-emerald-500/40">
+                      <input
+                        type="text"
+                        disabled={!isAdmin}
+                        value={d.entity_account_no}
+                        onChange={(e) => updateCell(row, "entity_account_no", e.target.value)}
+                        placeholder="เลขที่บัญชี..."
+                        className="w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60"
+                      />
+                    </td>
+                    {/* ข้อมูล Access IP ขั้นที่ 2 */}
+                    <td className="px-1.5 py-1 border-r border-[#163066]">
+                      <input
+                        type="text"
+                        disabled={!isAdmin}
+                        value={d.access_service}
+                        onChange={(e) => updateCell(row, "access_service", e.target.value)}
+                        placeholder="บริการ/Service..."
+                        className="w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60"
+                      />
+                    </td>
+                    <td className="px-1.5 py-1 border-r border-[#163066]">
+                      <input
+                        type="text"
+                        disabled={!isAdmin}
+                        value={d.access_datetime_local}
+                        onChange={(e) => updateCell(row, "access_datetime_local", e.target.value)}
+                        placeholder="YYYY-MM-DD HH:mm:ss"
+                        className="w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60"
+                      />
+                    </td>
+                    <td className="px-1.5 py-1 border-r border-[#163066]">
+                      <input
+                        type="text"
+                        disabled={!isAdmin}
+                        value={d.access_ip}
+                        onChange={(e) => updateCell(row, "access_ip", e.target.value)}
+                        placeholder="Access IP..."
+                        className="w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-sky-200 font-mono text-xs focus:outline-none disabled:opacity-60"
+                      />
+                    </td>
+                    <td className="px-1.5 py-1 border-r border-[#163066]">
+                      <input
+                        type="text"
+                        disabled={!isAdmin}
+                        value={d.access_remote_port}
+                        onChange={(e) => updateCell(row, "access_remote_port", e.target.value)}
+                        placeholder="Port..."
+                        className="w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60"
+                      />
+                    </td>
+                    <td className="px-1.5 py-1 border-r border-[#163066]">
+                      <input
+                        type="text"
+                        disabled={!isAdmin}
+                        value={d.access_ip_country}
+                        onChange={(e) => updateCell(row, "access_ip_country", e.target.value)}
+                        placeholder="ประเทศ..."
+                        className="w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60"
+                      />
+                    </td>
+                    <td className="px-1.5 py-1 border-r border-[#163066]">
+                      <input
+                        type="text"
+                        disabled={!isAdmin}
+                        value={d.access_network}
+                        onChange={(e) => updateCell(row, "access_network", e.target.value)}
+                        placeholder="Network..."
+                        className="w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60"
+                      />
+                    </td>
+                    <td className="px-1.5 py-1">
+                      <input
+                        type="text"
+                        disabled={!isAdmin}
+                        value={d.access_isp}
+                        onChange={(e) => updateCell(row, "access_isp", e.target.value)}
+                        placeholder="ISP..."
+                        className="w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60"
                       />
                     </td>
                   </tr>

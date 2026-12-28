@@ -14,8 +14,21 @@ interface BulkRowUpdate {
   no_ip_request_needed?: boolean;
   letter_number?: string;
   result?: string;
+  entity_user_id?: string;
   entity_name?: string;
+  entity_country?: string;
+  entity_address?: string;
+  entity_email?: string;
   entity_phone?: string;
+  entity_payment?: string;
+  entity_account_no?: string;
+  access_service?: string;
+  access_datetime_local?: string;
+  access_ip?: string;
+  access_remote_port?: string;
+  access_ip_country?: string;
+  access_network?: string;
+  access_isp?: string;
 }
 
 export async function PATCH(req: NextRequest) {
@@ -52,8 +65,21 @@ export async function PATCH(req: NextRequest) {
   const boolCols = ["unavailable", "requested", "replied", "received", "no_ip_request_needed"] as const;
   const strCols: Array<[string, number]> = [
     ["letter_number", 100],
+    ["entity_user_id", 250],
     ["entity_name", 500],
+    ["entity_country", 250],
+    ["entity_address", 2000],
+    ["entity_email", 500],
     ["entity_phone", 250],
+    ["entity_payment", 1000],
+    ["entity_account_no", 500],
+    ["access_service", 100],
+    ["access_datetime_local", 50],
+    ["access_ip", 45],
+    ["access_remote_port", 20],
+    ["access_ip_country", 100],
+    ["access_network", 255],
+    ["access_isp", 255],
   ];
 
   // Group rows by the exact set of provided columns so INSERT never sends NULL to NOT NULL columns

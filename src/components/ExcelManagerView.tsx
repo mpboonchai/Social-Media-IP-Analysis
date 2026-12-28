@@ -260,6 +260,88 @@ export default function ExcelManagerView({
     return out;
   }, [records, drafts, fieldHistory]);
 
+  const [activeSuggest, setActiveSuggest] = useState<{
+    row: ExcelEventRow;
+    field: AutocompleteField;
+    query: string;
+    rect: { top: number; left: number; width: number };
+  } | null>(null);
+
+  const activeSuggestItems = useMemo(() => {
+    if (!activeSuggest) return [];
+    const q = activeSuggest.query.trim().toLowerCase();
+    if (!q) return [];
+    const all = suggestionsByField[activeSuggest.field] || [];
+    const starts: string[] = [];
+    const contains: string[] = [];
+    for (const val of all) {
+      const low = val.toLowerCase();
+      if (low === q) continue;
+      if (low.startsWith(q)) starts.push(val);
+      else if (low.includes(q)) contains.push(val);
+    }
+    return [...starts, ...contains].slice(0, 12);
+  }, [activeSuggest, suggestionsByField]);
+
+  useEffect(() => {
+    if (!activeSuggest) return;
+    const close = () => setActiveSuggest(null);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+    };
+  }, [activeSuggest]);
+
+  function openSuggestForInput(row: ExcelEventRow, field: AutocompleteField, el: HTMLInputElement, val: string) {
+    if (!val.trim()) {
+      setActiveSuggest(null);
+      return;
+    }
+    const r = el.getBoundingClientRect();
+    const width = Math.max(r.width, 200);
+    const maxLeft = typeof window !== "undefined" ? Math.max(8, window.innerWidth - width - 12) : r.left;
+    setActiveSuggest({
+      row,
+      field,
+      query: val,
+      rect: {
+        top: r.bottom + 2,
+        left: Math.min(r.left, maxLeft),
+        width,
+      },
+    });
+  }
+
+  function renderSuggestInput(
+    row: ExcelEventRow,
+    field: AutocompleteField,
+    value: string,
+    placeholder: string,
+    className: string
+  ) {
+    return (
+      <input
+        type="text"
+        autoComplete="off"
+        disabled={!isAdmin}
+        value={value}
+        onChange={(e) => {
+          const val = e.target.value;
+          updateCell(row, field, val);
+          openSuggestForInput(row, field, e.currentTarget, val);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") setActiveSuggest(null);
+        }}
+        onBlur={() => setActiveSuggest(null)}
+        placeholder={placeholder}
+        className={className}
+      />
+    );
+  }
+
   function getRowDraft(row: ExcelEventRow): RowDraft {
     if (drafts[row.record_key]) return drafts[row.record_key];
     return {
@@ -906,210 +988,57 @@ export default function ExcelManagerView({
                     ))}
 
                     <td className="px-1.5 py-1 border-r border-[#163066]">
-                      <input
-                        type="text"
-                        list="excel-suggest-letter_number"
-                        autoComplete="off"
-                        disabled={!isAdmin}
-                        value={d.letter_number}
-                        onChange={(e) => updateCell(row, "letter_number", e.target.value)}
-                        placeholder="ตช 0026..."
-                        className="w-full bg-[#05112b] border border-transparent focus:border-[#ffd000] rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60"
-                      />
+                      {renderSuggestInput(row, "letter_number", d.letter_number, "ตช 0026...", "w-full bg-[#05112b] border border-transparent focus:border-[#ffd000] rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60")}
                     </td>
                     <td className="px-1.5 py-1 border-r border-[#163066]">
-                      <input
-                        type="text"
-                        list="excel-suggest-result"
-                        autoComplete="off"
-                        disabled={!isAdmin}
-                        value={d.result}
-                        onChange={(e) => updateCell(row, "result", e.target.value)}
-                        placeholder="หมายเหตุ..."
-                        className="w-full bg-[#05112b] border border-transparent focus:border-[#ffd000] rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60"
-                      />
+                      {renderSuggestInput(row, "result", d.result, "หมายเหตุ...", "w-full bg-[#05112b] border border-transparent focus:border-[#ffd000] rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60")}
                     </td>
                     {/* ข้อมูลตัวตนผู้จดทะเบียนที่ได้รับตอบกลับ (Entity) */}
                     <td className="px-1.5 py-1 border-r border-[#163066]">
-                      <input
-                        type="text"
-                        list="excel-suggest-entity_user_id"
-                        autoComplete="off"
-                        disabled={!isAdmin}
-                        value={d.entity_user_id}
-                        onChange={(e) => updateCell(row, "entity_user_id", e.target.value)}
-                        placeholder="User ID / เลขบัตร..."
-                        className="w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60"
-                      />
+                      {renderSuggestInput(row, "entity_user_id", d.entity_user_id, "User ID / เลขบัตร...", "w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60")}
                     </td>
                     <td className="px-1.5 py-1 border-r border-[#163066]">
-                      <input
-                        type="text"
-                        list="excel-suggest-entity_name"
-                        autoComplete="off"
-                        disabled={!isAdmin}
-                        value={d.entity_name}
-                        onChange={(e) => updateCell(row, "entity_name", e.target.value)}
-                        placeholder="ชื่อ-สกุล / บริษัท..."
-                        className="w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60"
-                      />
+                      {renderSuggestInput(row, "entity_name", d.entity_name, "ชื่อ-สกุล / บริษัท...", "w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60")}
                     </td>
                     <td className="px-1.5 py-1 border-r border-[#163066]">
-                      <input
-                        type="text"
-                        list="excel-suggest-entity_country"
-                        autoComplete="off"
-                        disabled={!isAdmin}
-                        value={d.entity_country}
-                        onChange={(e) => updateCell(row, "entity_country", e.target.value)}
-                        placeholder="ประเทศ..."
-                        className="w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60"
-                      />
+                      {renderSuggestInput(row, "entity_country", d.entity_country, "ประเทศ...", "w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60")}
                     </td>
                     <td className="px-1.5 py-1 border-r border-[#163066]">
-                      <input
-                        type="text"
-                        list="excel-suggest-entity_address"
-                        autoComplete="off"
-                        disabled={!isAdmin}
-                        value={d.entity_address}
-                        onChange={(e) => updateCell(row, "entity_address", e.target.value)}
-                        placeholder="ที่อยู่..."
-                        className="w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60"
-                      />
+                      {renderSuggestInput(row, "entity_address", d.entity_address, "ที่อยู่...", "w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60")}
                     </td>
                     <td className="px-1.5 py-1 border-r border-[#163066]">
-                      <input
-                        type="text"
-                        list="excel-suggest-entity_email"
-                        autoComplete="off"
-                        disabled={!isAdmin}
-                        value={d.entity_email}
-                        onChange={(e) => updateCell(row, "entity_email", e.target.value)}
-                        placeholder="email@domain..."
-                        className="w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60"
-                      />
+                      {renderSuggestInput(row, "entity_email", d.entity_email, "email@domain...", "w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60")}
                     </td>
                     <td className="px-1.5 py-1 border-r border-[#163066]">
-                      <input
-                        type="text"
-                        list="excel-suggest-entity_phone"
-                        autoComplete="off"
-                        disabled={!isAdmin}
-                        value={d.entity_phone}
-                        onChange={(e) => updateCell(row, "entity_phone", e.target.value)}
-                        placeholder="08x-xxx-xxxx"
-                        className="w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60"
-                      />
+                      {renderSuggestInput(row, "entity_phone", d.entity_phone, "08x-xxx-xxxx", "w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60")}
                     </td>
                     <td className="px-1.5 py-1 border-r border-[#163066]">
-                      <input
-                        type="text"
-                        list="excel-suggest-entity_payment"
-                        autoComplete="off"
-                        disabled={!isAdmin}
-                        value={d.entity_payment}
-                        onChange={(e) => updateCell(row, "entity_payment", e.target.value)}
-                        placeholder="ช่องทางชำระเงิน..."
-                        className="w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60"
-                      />
+                      {renderSuggestInput(row, "entity_payment", d.entity_payment, "ช่องทางชำระเงิน...", "w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60")}
                     </td>
                     <td className="px-1.5 py-1 border-r-2 border-r-emerald-500/40">
-                      <input
-                        type="text"
-                        list="excel-suggest-entity_account_no"
-                        autoComplete="off"
-                        disabled={!isAdmin}
-                        value={d.entity_account_no}
-                        onChange={(e) => updateCell(row, "entity_account_no", e.target.value)}
-                        placeholder="เลขที่บัญชี..."
-                        className="w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60"
-                      />
+                      {renderSuggestInput(row, "entity_account_no", d.entity_account_no, "เลขที่บัญชี...", "w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60")}
                     </td>
                     {/* ข้อมูล Access IP ขั้นที่ 2 */}
                     <td className="px-1.5 py-1 border-r border-[#163066]">
-                      <input
-                        type="text"
-                        list="excel-suggest-access_service"
-                        autoComplete="off"
-                        disabled={!isAdmin}
-                        value={d.access_service}
-                        onChange={(e) => updateCell(row, "access_service", e.target.value)}
-                        placeholder="บริการ/Service..."
-                        className="w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60"
-                      />
+                      {renderSuggestInput(row, "access_service", d.access_service, "บริการ/Service...", "w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60")}
                     </td>
                     <td className="px-1.5 py-1 border-r border-[#163066]">
-                      <input
-                        type="text"
-                        list="excel-suggest-access_datetime_local"
-                        autoComplete="off"
-                        disabled={!isAdmin}
-                        value={d.access_datetime_local}
-                        onChange={(e) => updateCell(row, "access_datetime_local", e.target.value)}
-                        placeholder="YYYY-MM-DD HH:mm:ss"
-                        className="w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60"
-                      />
+                      {renderSuggestInput(row, "access_datetime_local", d.access_datetime_local, "YYYY-MM-DD HH:mm:ss", "w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60")}
                     </td>
                     <td className="px-1.5 py-1 border-r border-[#163066]">
-                      <input
-                        type="text"
-                        list="excel-suggest-access_ip"
-                        autoComplete="off"
-                        disabled={!isAdmin}
-                        value={d.access_ip}
-                        onChange={(e) => updateCell(row, "access_ip", e.target.value)}
-                        placeholder="Access IP..."
-                        className="w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-sky-200 font-mono text-xs focus:outline-none disabled:opacity-60"
-                      />
+                      {renderSuggestInput(row, "access_ip", d.access_ip, "Access IP...", "w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-sky-200 font-mono text-xs focus:outline-none disabled:opacity-60")}
                     </td>
                     <td className="px-1.5 py-1 border-r border-[#163066]">
-                      <input
-                        type="text"
-                        list="excel-suggest-access_remote_port"
-                        autoComplete="off"
-                        disabled={!isAdmin}
-                        value={d.access_remote_port}
-                        onChange={(e) => updateCell(row, "access_remote_port", e.target.value)}
-                        placeholder="Port..."
-                        className="w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60"
-                      />
+                      {renderSuggestInput(row, "access_remote_port", d.access_remote_port, "Port...", "w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60")}
                     </td>
                     <td className="px-1.5 py-1 border-r border-[#163066]">
-                      <input
-                        type="text"
-                        list="excel-suggest-access_ip_country"
-                        autoComplete="off"
-                        disabled={!isAdmin}
-                        value={d.access_ip_country}
-                        onChange={(e) => updateCell(row, "access_ip_country", e.target.value)}
-                        placeholder="ประเทศ..."
-                        className="w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60"
-                      />
+                      {renderSuggestInput(row, "access_ip_country", d.access_ip_country, "ประเทศ...", "w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60")}
                     </td>
                     <td className="px-1.5 py-1 border-r border-[#163066]">
-                      <input
-                        type="text"
-                        list="excel-suggest-access_network"
-                        autoComplete="off"
-                        disabled={!isAdmin}
-                        value={d.access_network}
-                        onChange={(e) => updateCell(row, "access_network", e.target.value)}
-                        placeholder="Network..."
-                        className="w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60"
-                      />
+                      {renderSuggestInput(row, "access_network", d.access_network, "Network...", "w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60")}
                     </td>
                     <td className="px-1.5 py-1">
-                      <input
-                        type="text"
-                        list="excel-suggest-access_isp"
-                        autoComplete="off"
-                        disabled={!isAdmin}
-                        value={d.access_isp}
-                        onChange={(e) => updateCell(row, "access_isp", e.target.value)}
-                        placeholder="ISP..."
-                        className="w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60"
-                      />
+                      {renderSuggestInput(row, "access_isp", d.access_isp, "ISP...", "w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60")}
                     </td>
                   </tr>
                 );
@@ -1135,14 +1064,33 @@ export default function ExcelManagerView({
         }}
       />
 
-      {/* Shared autocomplete suggestion dropdowns (history + current drafts + loaded DB rows) */}
-      {AUTOCOMPLETE_FIELDS.map((field) => (
-        <datalist key={field} id={`excel-suggest-${field}`}>
-          {suggestionsByField[field].map((val) => (
-            <option key={val} value={val} />
+      {/* Floating live-filtered autocomplete dropdown (shown only after typing 1+ characters) */}
+      {activeSuggest && activeSuggestItems.length > 0 && (
+        <div
+          className="fixed z-[110] rounded-lg bg-[#071638] border border-[#ffd000]/60 shadow-2xl overflow-hidden max-h-56 overflow-y-auto"
+          style={{
+            top: activeSuggest.rect.top,
+            left: activeSuggest.rect.left,
+            width: activeSuggest.rect.width,
+          }}
+        >
+          {activeSuggestItems.map((val) => (
+            <button
+              key={val}
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                updateCell(activeSuggest.row, activeSuggest.field, val);
+                setActiveSuggest(null);
+              }}
+              className="w-full text-left px-2.5 py-1.5 text-xs text-slate-100 hover:bg-[#163477] hover:text-[#ffd000] border-b border-[#163066]/60 last:border-b-0 truncate"
+              title={val}
+            >
+              {val}
+            </button>
           ))}
-        </datalist>
-      ))}
+        </div>
+      )}
     </div>
   );
 }

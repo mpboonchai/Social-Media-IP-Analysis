@@ -2176,6 +2176,21 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
                       <div className="text-[11px] text-blue-300 shrink-0">{row.event_type}</div>
                     </div>
 
+                    {(row.page_admin || row.meta_account_type === "Page" || row.meta_account_type === "Group") && (
+                      <div className="flex items-center gap-1.5 text-[11px]">
+                        <span className="text-slate-400 shrink-0">แอดมิน IP:</span>
+                        {row.page_admin ? (
+                          <span className="px-2 py-0.5 rounded bg-sky-950/80 border border-sky-500/40 text-sky-200 font-medium truncate" title={row.page_admin}>
+                            {row.page_admin}
+                          </span>
+                        ) : (
+                          <span className="text-amber-300/90 truncate">
+                            {row.meta_actor_display || "ไม่พบแอดมินที่ตรงกับ IP/เวลา"}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
                     <div className="bg-[#05112b] rounded-lg p-2.5 border border-[#1d3a78]/80 space-y-1.5">
                       <div className="flex items-center justify-between gap-2 font-mono">
                         <span className="text-[#ffd000] font-semibold break-all">{row.ip || "—"}</span>
@@ -2359,6 +2374,9 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
                         <ColumnFilterPopover columnKey="meta_type" title="ประเภทบัญชี Meta" options={tableOpts.meta_type} selected={colFilters.meta_type} onApply={(v) => handleColFilterChange("meta_type", v)} />
                       </div>
                     </th>
+                    <th className="px-3 py-3 min-w-[180px]" title="แสดงว่า IP ของเพจ/กลุ่มนี้เป็นรายการใช้งานของแอดมินคนใด (อิงจากประวัติ Admins ในไฟล์ Meta)">
+                      <span>แอดมินเจ้าของ IP (เพจ)</span>
+                    </th>
                     <th className="px-3 py-3">
                       <div className="inline-flex items-center gap-1">
                         <span className="text-[#ffd000]">กลุ่มประเภท IP</span>
@@ -2490,6 +2508,19 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
                               {row.meta_account_type}
                             </span>
                           ) : "—"}
+                        </td>
+                        <td className="px-3 py-2.5 max-w-[220px] truncate" title={row.page_admin || (row.meta_account_type === "Page" || row.meta_account_type === "Group" ? row.meta_actor_display : "")}>
+                          {row.page_admin ? (
+                            <span className="px-2 py-0.5 rounded bg-sky-950/80 border border-sky-500/40 text-sky-200 font-medium inline-block max-w-full truncate">
+                              {row.page_admin}
+                            </span>
+                          ) : row.meta_account_type === "Page" || row.meta_account_type === "Group" ? (
+                            <span className="text-[11px] text-amber-300/90">
+                              {row.meta_actor_display || "ไม่พบแอดมินที่ตรงกับ IP/เวลา"}
+                            </span>
+                          ) : (
+                            <span className="text-slate-500">—</span>
+                          )}
                         </td>
                         <td className="px-3 py-2.5">
                           {(() => {

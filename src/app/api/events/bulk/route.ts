@@ -47,46 +47,79 @@ export async function PATCH(req: NextRequest) {
     idByKey.set(String(r.rk), Number(r.id));
   }
 
-  const values: unknown[][] = [];
+  const has = (obj: object, k: string) => Object.prototype.hasOwnProperty.call(obj, k);
+
+  const boolCols = ["unavailable", "requested", "replied", "received", "no_ip_request_needed"] as const;
+  const strCols: Array<[string, number]> = [
+    ["letter_number", 100],
+    ["entity_name", 500],
+    ["entity_phone", 250],
+  ];
+
+  // Group rows by the exact set of provided columns so INSERT never sends NULL to NOT NULL columns
+  // and ON DUPLICATE KEY UPDATE never overwrites omitted columns.
+  const groups = new Map<
+    string,
+    { cols: string[]; updateClauses: string[]; rows: Array<Array<string | number | null>> }
+  >();
+
+  let updatedCount = 0;
   for (const u of updates) {
     const evId = idByKey.get(u.record_key.toLowerCase());
     if (!evId) continue;
-    values.push([
-      evId,
-      u.unavailable ? 1 : 0,
-      u.requested ? 1 : 0,
-      u.replied ? 1 : 0,
-      u.received ? 1 : 0,
-      u.no_ip_request_needed ? 1 : 0,
-      String(u.letter_number ?? "").slice(0, 100),
-      u.result ? String(u.result) : null,
-      String(u.entity_name ?? "").slice(0, 500),
-      String(u.entity_phone ?? "").slice(0, 250),
-      user.username,
-    ]);
+    const raw = u as unknown as Record<string, unknown>;
+
+    const cols: string[] = ["ip_event_id"];
+    const vals: Array<string | number | null> = [evId];
+    const updateClauses: string[] = [];
+
+    for (const f of boolCols) {
+      if (has(raw, f)) {
+        cols.push(f);
+        vals.push(u[f] ? 1 : 0);
+        updateClauses.push(`${f} = VALUES(${f})`);
+      }
+    }
+    for (const [f, maxLen] of strCols) {
+      if (has(raw, f)) {
+        cols.push(f);
+        vals.push(String(raw[f] ?? "").slice(0, maxLen));
+        updateClauses.push(`${f} = VALUES(${f})`);
+      }
+    }
+    if (has(raw, "result")) {
+      cols.push("result");
+      vals.push(u.result ? String(u.result) : null);
+      updateClauses.push(`result = VALUES(result)`);
+    }
+
+    if (!updateClauses.length) continue;
+
+    cols.push("updated_by");
+    vals.push(user.username);
+    updateClauses.push("updated_by = VALUES(updated_by)");
+
+    const sig = cols.join(",");
+    let grp = groups.get(sig);
+    if (!grp) {
+      grp = { cols, updateClauses, rows: [] };
+      groups.set(sig, grp);
+    }
+    grp.rows.push(vals);
+    updatedCount += 1;
   }
 
-  if (values.length) {
+  for (const grp of groups.values()) {
     await pool.query(
-      `INSERT INTO ip_request_tracking (
-         ip_event_id, unavailable, requested, replied, received, no_ip_request_needed,
-         letter_number, result, entity_name, entity_phone, updated_by
-       ) VALUES ?
-       ON DUPLICATE KEY UPDATE
-         unavailable = VALUES(unavailable),
-         requested = VALUES(requested),
-         replied = VALUES(replied),
-         received = VALUES(received),
-         no_ip_request_needed = VALUES(no_ip_request_needed),
-         letter_number = VALUES(letter_number),
-         result = VALUES(result),
-         entity_name = VALUES(entity_name),
-         entity_phone = VALUES(entity_phone),
-         updated_by = VALUES(updated_by)`,
-      [values]
+      `INSERT INTO ip_request_tracking (${grp.cols.join(", ")})
+       VALUES ?
+       ON DUPLICATE KEY UPDATE ${grp.updateClauses.join(", ")}`,
+      [grp.rows]
     );
   }
 
-  invalidateEventsStatsCache();
-  return NextResponse.json({ ok: true, updated: values.length });
+  if (updatedCount > 0) {
+    invalidateEventsStatsCache();
+  }
+  return NextResponse.json({ ok: true, updated: updatedCount });
 }

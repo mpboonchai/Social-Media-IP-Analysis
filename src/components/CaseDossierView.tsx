@@ -26,6 +26,7 @@ import type {
 } from "@/lib/dossier/build-dossier";
 import { formatDateDMY, formatDateTimeDMY } from "@/lib/date-format";
 import { IP_CATEGORY_META } from "@/lib/ip-category";
+import { safeExternalUrl } from "@/lib/safe-url";
 import SubpoenaBatchModal from "./SubpoenaBatchModal";
 
 interface CaseDossierViewProps {
@@ -470,14 +471,22 @@ export default function CaseDossierView({
                             .map((c, i) => (
                               <div key={i} className="truncate max-w-3xl">
                                 URL คดี:{" "}
-                                <a
-                                  href={c.platform_url}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="text-sky-300 hover:underline font-mono"
-                                >
-                                  {c.platform_url}
-                                </a>
+                                {(() => {
+                                  const safeUrl = safeExternalUrl(c.platform_url);
+                                  if (safeUrl) {
+                                    return (
+                                      <a
+                                        href={safeUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="text-sky-300 hover:underline font-mono"
+                                      >
+                                        {c.platform_url}
+                                      </a>
+                                    );
+                                  }
+                                  return <span className="font-mono text-slate-200">{c.platform_url}</span>;
+                                })()}
                                 {c.note ? ` · หมายเหตุ: ${c.note}` : ""}
                               </div>
                             ))}

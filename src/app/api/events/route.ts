@@ -3,10 +3,8 @@ import type mysql from "mysql2/promise";
 import { getPool } from "@/db";
 import { getSessionUser } from "@/lib/auth";
 import { ipToBuffer } from "@/lib/ip-utils";
-import { getCachedEventStats, invalidateEventsStatsCache, setCachedEventStats } from "@/lib/events-cache";
+import { getCachedEventStats, setCachedEventStats } from "@/lib/events-cache";
 import { buildIpCategorySqlCondition } from "@/lib/events-query";
-
-const globalAisMobileFix = globalThis as unknown as { __aisMobileCatFixed?: boolean };
 
 const SORT_COLUMNS: Record<string, string> = {
   id: "e.id",
@@ -37,24 +35,6 @@ function parseCsvParam(val: string | null): string[] {
 export async function GET(req: NextRequest) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-
-  if (!globalAisMobileFix.__aisMobileCatFixed) {
-    globalAisMobileFix.__aisMobileCatFixed = true;
-    try {
-      const [upd] = await getPool().query<mysql.ResultSetHeader>(
-        `UPDATE rdap_networks
-         SET network_category = 'MOBILE_TH',
-             isp_group = 'AIS Mobile (AWN)'
-         WHERE UPPER(network_name) REGEXP 'AIS[[:space:]_-]*MOBILE'
-           AND (network_category <> 'MOBILE_TH' OR isp_group <> 'AIS Mobile (AWN)')`
-      );
-      if (Number(upd.affectedRows || 0) > 0) {
-        invalidateEventsStatsCache();
-      }
-    } catch {
-      // ignore if concurrent or read-only
-    }
-  }
 
   const sp = req.nextUrl.searchParams;
   const limit = Math.min(200, Math.max(1, Number(sp.get("limit") || 25)));

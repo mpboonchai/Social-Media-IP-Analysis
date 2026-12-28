@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { Download, Search, RefreshCw, Upload } from "lucide-react";
 import { formatDateDMY, formatDateTimeDMY } from "@/lib/date-format";
+import { safeExternalUrl } from "@/lib/safe-url";
 import CaseIdLinks from "./CaseIdLinks";
 
 interface ScammerCaseItem {
@@ -198,11 +199,17 @@ export default function ScammerCasesSheet({
                     {c.account_name || "—"}
                   </td>
                   <td className="px-2.5 py-1.5 border-r border-[#163066] max-w-[260px] truncate text-sky-300" title={c.platform_url}>
-                    {c.platform_url ? (
-                      <a href={c.platform_url} target="_blank" rel="noreferrer" className="hover:underline">
-                        {c.platform_url}
-                      </a>
-                    ) : "—"}
+                    {(() => {
+                      const safeUrl = safeExternalUrl(c.platform_url);
+                      if (safeUrl) {
+                        return (
+                          <a href={safeUrl} target="_blank" rel="noopener noreferrer" className="hover:underline">
+                            {c.platform_url}
+                          </a>
+                        );
+                      }
+                      return c.platform_url || "—";
+                    })()}
                   </td>
                   <td className="px-2.5 py-1.5 border-r border-[#163066] text-blue-100">{c.tracking_status || "—"}</td>
                   <td className="px-2.5 py-1.5 border-r border-[#163066] font-mono text-slate-300">{formatDateTimeDMY(c.replied_at)}</td>

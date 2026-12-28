@@ -43,6 +43,7 @@ interface GenerateBody {
   max_ips_per_letter?: number; // default 5: max 5 IPs per letter
   skip_already_requested?: boolean; // default true: never re-request already requested items
   skip_window_duplicates?: boolean; // default true: skip other IPs in the same reported_date ±3d window for the same (account, ISP)
+  mobile_min_gap_minutes?: number; // default 30: minimum gap for same-IP mobile events (15 / 30 / 60 min)
   // Register Excel metadata (matching [ปอท.]สมุดคุมออกหมาย_.xlsx):
   register_request_type?: string; // default "ภายใน"
   register_request_unit?: string; // default "ปอท"
@@ -194,6 +195,10 @@ export async function POST(req: NextRequest) {
         : 5;
     const skipAlreadyRequested = body.skip_already_requested !== false; // default true
     const skipWindowDuplicates = body.skip_window_duplicates !== false; // default true
+    const mobileMinGapMinutes =
+      typeof body.mobile_min_gap_minutes === "number" && Number.isFinite(body.mobile_min_gap_minutes)
+        ? Math.max(5, Math.min(240, Math.floor(body.mobile_min_gap_minutes)))
+        : 30;
 
     // Register Excel metadata
     const registerRequestType = String(body.register_request_type || "ภายใน").trim() || "ภายใน";
@@ -409,7 +414,7 @@ export async function POST(req: NextRequest) {
     // 4.5 Deduplicate within reported_date ±3 days per (Social Account + ISP) within the current batch
     // Special rule for AIS Mobile (AWN) & TRUE/DTAC Mobile: link all reported_dates of each social account, pick up to 3 items per (rd ± 3d) window >= 30 minutes apart.
     const THREE_DAYS_MS = 3 * 86_400_000;
-    const THIRTY_MIN_MS = 30 * 60_000;
+    const mobileMinGapMs = mobileMinGapMinutes * 60_000;
     const windowCoveredEventIds: number[] = [];
     const skippedWindowItems: SkippedWindowItem[] = [];
     const pushSkippedWindowItem = (r: mysql.RowDataPacket, skipReason: string) => {
@@ -604,7 +609,7 @@ export async function POST(req: NextRequest) {
                   p.ip !== c.ip ||
                   !Number.isFinite(c.evTimeMs) ||
                   !Number.isFinite(p.evTimeMs) ||
-                  Math.abs(c.evTimeMs - p.evTimeMs) >= THIRTY_MIN_MS
+                  Math.abs(c.evTimeMs - p.evTimeMs) >= mobileMinGapMs
               );
               if (farEnough) {
                 pickedInWindow.push(c);
@@ -667,7 +672,7 @@ export async function POST(req: NextRequest) {
                     p.ip !== c.ip ||
                     !Number.isFinite(c.evTimeMs) ||
                     !Number.isFinite(p.evTimeMs) ||
-                    Math.abs(c.evTimeMs - p.evTimeMs) >= THIRTY_MIN_MS
+                    Math.abs(c.evTimeMs - p.evTimeMs) >= mobileMinGapMs
                 );
                 if (farEnough) {
                   selectedIds.add(c.id);
@@ -684,7 +689,7 @@ export async function POST(req: NextRequest) {
             } else if (skipWindowDuplicates) {
               windowCoveredEventIds.push(it.id);
               const reason = rejectedTooCloseIds.has(it.id)
-                ? "เลข IP เดียวกันและเวลาห่างจากรายการที่เลือกไม่ถึง 30 นาที (ในห้วงวันรับแจ้ง ±3 วัน)"
+                ? `เลข IP เดียวกันและเวลาห่างจากรายการที่เลือกไม่ถึง ${mobileMinGapMinutes} นาที (ในห้วงวันรับแจ้ง ±3 วัน)`
                 : "เกินจำนวนคัดเลือก (ครบตามโควตาวันรับแจ้ง ±3 วัน และขั้นต่ำ 5 รายการของบัญชีนี้แล้ว)";
               pushSkippedWindowItem(it.row, reason);
             } else {

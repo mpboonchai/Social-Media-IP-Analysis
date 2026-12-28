@@ -11,6 +11,8 @@ export async function GET(req: NextRequest) {
   const search = (sp.get("search") || "").trim();
   const platform = (sp.get("platform") || "").trim();
   const team = (sp.get("team") || "").trim();
+  const limit = Math.min(2000, Math.max(1, Number(sp.get("limit") || 500)));
+  const offset = Math.max(0, Number(sp.get("offset") || 0));
 
   const where: string[] = [];
   const params: unknown[] = [];
@@ -34,30 +36,36 @@ export async function GET(req: NextRequest) {
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
   const pool = getPool();
 
-  const [rows] = await pool.query<mysql.RowDataPacket[]>(
-    `SELECT
-       id,
-       inst_id,
-       data_id,
-       tracking_code,
-       DATE_FORMAT(reported_date, '%Y-%m-%d') AS heppen_date,
-       team,
-       platform,
-       platform_url,
-       account_name,
-       tracking_status,
-       replied_at,
-       tpo_code,
-       note,
-       response_account
-     FROM cases
-     ${whereSql}
-     ORDER BY id DESC`,
-    params
-  );
+  const [[countRows], [rows]] = await Promise.all([
+    pool.query<mysql.RowDataPacket[]>(`SELECT COUNT(*) AS cnt FROM cases ${whereSql}`, params),
+    pool.query<mysql.RowDataPacket[]>(
+      `SELECT
+         id,
+         inst_id,
+         data_id,
+         tracking_code,
+         DATE_FORMAT(reported_date, '%Y-%m-%d') AS heppen_date,
+         team,
+         platform,
+         platform_url,
+         account_name,
+         tracking_status,
+         replied_at,
+         tpo_code,
+         note,
+         response_account
+       FROM cases
+       ${whereSql}
+       ORDER BY id DESC
+       LIMIT ? OFFSET ?`,
+      [...params, limit, offset]
+    ),
+  ]);
 
   return NextResponse.json({
-    total: rows.length,
+    total: Number(countRows[0]?.cnt || rows.length),
+    limit,
+    offset,
     cases: rows,
   });
 }

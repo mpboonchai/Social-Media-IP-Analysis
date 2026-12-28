@@ -135,6 +135,7 @@ export default function SubpoenaBatchModal({
   const [maxIpsPerLetter, setMaxIpsPerLetter] = useState<number>(5);
   const [skipAlreadyRequested, setSkipAlreadyRequested] = useState(true);
   const [skipWindowDuplicates, setSkipWindowDuplicates] = useState(true);
+  const [mobileMinGapMinutes, setMobileMinGapMinutes] = useState<number>(30);
 
   // Register Excel metadata (matching [ปอท.]สมุดคุมออกหมาย_.xlsx)
   const [registerRequestType, setRegisterRequestType] = useState("ภายใน");
@@ -197,6 +198,7 @@ export default function SubpoenaBatchModal({
     maxIps?: number;
     skipReq?: boolean;
     skipWin?: boolean;
+    mobileGap?: number;
   }) {
     if (!hasSelection) return;
     setLoading(true);
@@ -222,6 +224,7 @@ export default function SubpoenaBatchModal({
           max_ips_per_letter: overrides?.maxIps ?? maxIpsPerLetter,
           skip_already_requested: overrides?.skipReq ?? skipAlreadyRequested,
           skip_window_duplicates: overrides?.skipWin ?? skipWindowDuplicates,
+          mobile_min_gap_minutes: overrides?.mobileGap ?? mobileMinGapMinutes,
           register_request_type: registerRequestType,
           register_request_unit: registerRequestUnit,
           register_responsible: registerResponsible,
@@ -321,6 +324,7 @@ export default function SubpoenaBatchModal({
           max_ips_per_letter: maxIpsPerLetter,
           skip_already_requested: skipAlreadyRequested,
           skip_window_duplicates: skipWindowDuplicates,
+          mobile_min_gap_minutes: mobileMinGapMinutes,
           register_request_type: registerRequestType,
           register_request_unit: registerRequestUnit,
           register_responsible: registerResponsible,
@@ -631,6 +635,23 @@ export default function SubpoenaBatchModal({
                 className="accent-cyan-400 w-3.5 h-3.5"
               />
               <span>เว้นช่วงวันรับแจ้ง ±3 วัน (ตรวจซ้ำในรอบเดียวกัน · บัญชี+ISP เดียวกัน)</span>
+            </label>
+
+            <label className="inline-flex items-center gap-1.5 text-cyan-200 font-semibold">
+              <span>ระยะห่าง IP มือถือเดิม:</span>
+              <select
+                value={mobileMinGapMinutes}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setMobileMinGapMinutes(v);
+                  loadPreview({ start: Number(startNumber) || undefined, mobileGap: v });
+                }}
+                className="px-2 py-1 rounded-lg bg-[#05112b] border border-cyan-400/50 text-cyan-200 font-bold font-mono"
+              >
+                <option value={15}>≥ 15 นาที</option>
+                <option value={30}>≥ 30 นาที (แนะนำ)</option>
+                <option value={60}>≥ 60 นาที (1 ชม.)</option>
+              </select>
             </label>
 
             {displayRange && (

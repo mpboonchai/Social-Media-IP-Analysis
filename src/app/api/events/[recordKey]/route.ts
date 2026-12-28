@@ -30,49 +30,60 @@ export async function PATCH(
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
   const eventId = Number(rows[0].id);
+  const has = (k: string) => Object.prototype.hasOwnProperty.call(body, k);
 
+  const insertCols: string[] = ["ip_event_id"];
+  const insertVals: (string | number | null)[] = [eventId];
+  const updateClauses: string[] = [];
+
+  const boolFields = ["unavailable", "requested", "replied", "received", "no_ip_request_needed"] as const;
+  for (const f of boolFields) {
+    if (has(f)) {
+      insertCols.push(f);
+      insertVals.push(body[f] ? 1 : 0);
+      updateClauses.push(`${f} = VALUES(${f})`);
+    }
+  }
+
+  const strFields: Array<[string, number]> = [
+    ["letter_number", 100],
+    ["entity_user_id", 250],
+    ["entity_name", 500],
+    ["entity_country", 250],
+    ["entity_address", 2000],
+    ["entity_email", 500],
+    ["entity_phone", 250],
+    ["entity_payment", 1000],
+    ["entity_account_no", 500],
+  ];
+  for (const [f, maxLen] of strFields) {
+    if (has(f)) {
+      insertCols.push(f);
+      insertVals.push(String(body[f] ?? "").slice(0, maxLen));
+      updateClauses.push(`${f} = VALUES(${f})`);
+    }
+  }
+
+  if (has("result")) {
+    insertCols.push("result");
+    insertVals.push(body.result ? String(body.result) : null);
+    updateClauses.push(`result = VALUES(result)`);
+  }
+
+  if (!updateClauses.length) {
+    return NextResponse.json({ error: "no_changes" }, { status: 400 });
+  }
+
+  insertCols.push("updated_by");
+  insertVals.push(user.username);
+  updateClauses.push("updated_by = VALUES(updated_by)");
+
+  const placeholders = insertCols.map(() => "?").join(", ");
   await pool.execute(
-    `INSERT INTO ip_request_tracking (
-       ip_event_id, unavailable, requested, replied, received, no_ip_request_needed,
-       letter_number, result, entity_user_id, entity_name, entity_country,
-       entity_address, entity_email, entity_phone, entity_payment, entity_account_no, updated_by
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON DUPLICATE KEY UPDATE
-       unavailable = VALUES(unavailable),
-       requested = VALUES(requested),
-       replied = VALUES(replied),
-       received = VALUES(received),
-       no_ip_request_needed = VALUES(no_ip_request_needed),
-       letter_number = VALUES(letter_number),
-       result = VALUES(result),
-       entity_user_id = VALUES(entity_user_id),
-       entity_name = VALUES(entity_name),
-       entity_country = VALUES(entity_country),
-       entity_address = VALUES(entity_address),
-       entity_email = VALUES(entity_email),
-       entity_phone = VALUES(entity_phone),
-       entity_payment = VALUES(entity_payment),
-       entity_account_no = VALUES(entity_account_no),
-       updated_by = VALUES(updated_by)`,
-    [
-      eventId,
-      body.unavailable ? 1 : 0,
-      body.requested ? 1 : 0,
-      body.replied ? 1 : 0,
-      body.received ? 1 : 0,
-      body.no_ip_request_needed ? 1 : 0,
-      String(body.letter_number ?? "").slice(0, 100),
-      body.result ? String(body.result) : null,
-      String(body.entity_user_id ?? "").slice(0, 250),
-      String(body.entity_name ?? "").slice(0, 500),
-      String(body.entity_country ?? "").slice(0, 250),
-      String(body.entity_address ?? "").slice(0, 2000),
-      String(body.entity_email ?? "").slice(0, 500),
-      String(body.entity_phone ?? "").slice(0, 250),
-      String(body.entity_payment ?? "").slice(0, 1000),
-      String(body.entity_account_no ?? "").slice(0, 500),
-      user.username,
-    ]
+    `INSERT INTO ip_request_tracking (${insertCols.join(", ")})
+     VALUES (${placeholders})
+     ON DUPLICATE KEY UPDATE ${updateClauses.join(", ")}`,
+    insertVals
   );
 
   invalidateEventsStatsCache();

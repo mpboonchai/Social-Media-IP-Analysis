@@ -12,7 +12,12 @@ const COOKIE_NAME = "smip_session";
 const TTL_SECONDS = 60 * 60 * 12; // 12 hours
 
 function getSecret(): string {
-  return process.env.SESSION_SECRET || "dev-social-media-ip-analysis-v2-local-secret-key-2026";
+  const secret = process.env.SESSION_SECRET;
+  if (secret && secret.length >= 16) return secret;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("SESSION_SECRET environment variable must be set (min 16 chars) in production");
+  }
+  return secret || "dev-local-only-secret-key";
 }
 
 export function signSession(user: SessionUser): string {

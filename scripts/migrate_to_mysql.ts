@@ -42,7 +42,11 @@ function normMetaType(val: string | null | undefined): "User" | "InstagramUser" 
 }
 
 async function seedAdminUser(conn: mysql.Connection) {
-  const hash = await bcrypt.hash(process.env.ADMIN_INIT_PASSWORD || "TCSD2tpo2026***", 10);
+  const initPassword = process.env.ADMIN_INIT_PASSWORD;
+  if (!initPassword) {
+    throw new Error("ADMIN_INIT_PASSWORD environment variable is required to seed masteradmin");
+  }
+  const hash = await bcrypt.hash(initPassword, 10);
   await conn.execute(
     `INSERT INTO users (username, display_name, password_hash, role, approved, active)
      VALUES ('masteradmin', 'Master Admin', ?, 'master_admin', 1, 1)
@@ -426,7 +430,10 @@ async function migrateIpEvents(conn: mysql.Connection, rdapMap: Map<string, numb
 }
 
 async function main() {
-  const url = process.env.DATABASE_URL || "mysql://ipuser:ippass123@127.0.0.1:3306/social_media_ip";
+  const url = process.env.DATABASE_URL;
+  if (!url) {
+    throw new Error("DATABASE_URL environment variable is required");
+  }
   const conn = await mysql.createConnection({ uri: url, timezone: "Z" });
   try {
     await seedAdminUser(conn);

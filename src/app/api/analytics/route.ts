@@ -80,8 +80,8 @@ export async function GET(req: NextRequest) {
 
   // 1. Pre-aggregate by rdap_network_id for IP Events (or deduplicated ip_bin for Unique IPs)
   // 2. Pre-aggregate distinct (rdap_network_id, tpo_code) for Case IDs (fast!)
-  // 3. Fetch actual min/max date bounds for the filtered dataset
-  const [evAggRes, caseAggRes, dateRangeRes, metaAggRes, sharedIpRes] = await Promise.all([
+  // 3. Fetch date bounds + totals in a single scan (reduces full-table scans from 5 -> 4)
+  const [evAggRes, caseAggRes, metaAndDateRes, sharedIpRes] = await Promise.all([
     pool.query<mysql.RowDataPacket[]>(evAggSql, params),
     pool.query<mysql.RowDataPacket[]>(
       `SELECT
@@ -102,12 +102,7 @@ export async function GET(req: NextRequest) {
          DATE_FORMAT(MIN(e.event_local), '%Y-%m-%d') AS min_event_date,
          DATE_FORMAT(MAX(e.event_local), '%Y-%m-%d') AS max_event_date,
          MIN(NULLIF(LEFT(e.reported_date, 10), '')) AS min_reported_date,
-         MAX(NULLIF(LEFT(e.reported_date, 10), '')) AS max_reported_date
-       ${filterFrom} ${whereSql}`,
-      params
-    ),
-    pool.query<mysql.RowDataPacket[]>(
-      `SELECT
+         MAX(NULLIF(LEFT(e.reported_date, 10), '')) AS max_reported_date,
          COUNT(*) AS raw_total_events,
          COUNT(DISTINCT CASE WHEN e.no_ip_data = 0 THEN e.ip_bin END) AS unique_ips,
          COUNT(DISTINCT e.account_id) AS unique_accounts
@@ -129,8 +124,8 @@ export async function GET(req: NextRequest) {
 
   const evRows = evAggRes[0];
   const caseRows = caseAggRes[0];
-  const drRow = dateRangeRes[0]?.[0] || {};
-  const metaRow = metaAggRes[0]?.[0] || {};
+  const metaRow = metaAndDateRes[0]?.[0] || {};
+  const drRow = metaRow;
   const sharedRow = sharedIpRes[0]?.[0] || {};
 
   // Aggregate IP Events by Country & Normalized ISP

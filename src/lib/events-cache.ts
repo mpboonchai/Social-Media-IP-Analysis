@@ -32,6 +32,8 @@ const MAX_ENTRIES = 50;
 
 const globalCache = globalThis as unknown as {
   eventsStatsCache?: Map<string, CachedEventStats>;
+  analyticsCache?: Map<string, unknown>;
+  colValuesCache?: Map<string, unknown>;
 };
 
 function getCacheMap(): Map<string, CachedEventStats> {
@@ -69,4 +71,6 @@ export function setCachedEventStats(
 
 export function invalidateEventsStatsCache(): void {
   getCacheMap().clear();
+  globalCache.analyticsCache?.clear();
+  globalCache.colValuesCache?.clear();
 }

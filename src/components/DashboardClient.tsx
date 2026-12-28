@@ -45,6 +45,7 @@ import SubpoenaBoardView from "./SubpoenaBoardView";
 import ExpiryUrgencyView from "./ExpiryUrgencyView";
 import CrossCaseGraphView from "./CrossCaseGraphView";
 import TabErrorBoundary from "./TabErrorBoundary";
+import { useConfirmToast } from "./ConfirmToastUI";
 import { formatDateDMY, formatDateTimeDMY, getCaseWindowHighlight, isTrueDtacOver20dResult } from "@/lib/date-format";
 import { IP_CATEGORY_META, resolveIpCategoryMeta } from "@/lib/ip-category";
 
@@ -188,6 +189,7 @@ function CountryDonutChart({
 }
 
 export default function DashboardClient({ initialUser }: { initialUser: SessionUser | null }) {
+  const { pushToast, requestConfirm, feedbackUI } = useConfirmToast();
   const [user, setUser] = useState<SessionUser | null>(initialUser);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -593,7 +595,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
     if (res.ok) {
       const doneMsg = `ดำเนินการเสร็จแล้ว! นำเข้าเคส Scammer ${fmt(body.imported_cases)} เคส · จับคู่ได้ ${fmt(body.matched_accounts)} บัญชี · อัปเดตเหตุการณ์ IP เพิ่มเติม ${fmt(body.updated_events)} รายการ`;
       setCasesMsg(doneMsg);
-      window.alert(doneMsg);
+      pushToast(doneMsg, "success");
       fetchEvents(true);
     } else {
       setCasesMsg(`ผิดพลาด: ${body.error}`);
@@ -717,13 +719,16 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
       if (pendingCount === 0) {
         const msg = `ไม่พบรายการ IP ที่เกิน 90 วัน (ก่อนวันที่ ${cutoffDmy}) ที่ยังไม่ได้ดำเนินการครับ`;
         setSyncMsg(msg);
-        window.alert(msg);
+        pushToast(msg, "info");
         setTimeout(() => setSyncMsg(""), 7000);
         return;
       }
-      const confirmed = window.confirm(
-        `พบข้อมูลการใช้ IP ที่เกิน 90 วัน (ก่อนวันที่ ${cutoffDmy}) และยังไม่ได้ขอข้อมูลจาก ISP จำนวน ${fmt(pendingCount)} รายการ\n\nยืนยันอัปเดตติ๊ก "ขอข้อมูลไม่ได้" และหมายเหตุ "ข้อมูลเกิน 90 วัน" ทั้งหมดหรือไม่?`
-      );
+      const confirmed = await requestConfirm({
+        title: "ยืนยันปิดงาน IP เกิน 90 วัน",
+        message: `พบข้อมูลการใช้ IP ที่เกิน 90 วัน (ก่อนวันที่ ${cutoffDmy}) และยังไม่ได้ขอข้อมูลจาก ISP จำนวน ${fmt(pendingCount)} รายการ\n\nยืนยันอัปเดตติ๊ก "ขอข้อมูลไม่ได้" และหมายเหตุ "ข้อมูลเกิน 90 วัน" ทั้งหมดหรือไม่?`,
+        confirmText: "ยืนยันอัปเดต",
+        tone: "warning",
+      });
       if (!confirmed) {
         setSyncMsg("");
         return;
@@ -732,13 +737,14 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
       const res = await fetch("/api/admin/events/expire-90d", { method: "POST" });
       const body = await res.json();
       if (!res.ok) {
-        setSyncMsg(`อัปเดตไม่สำเร็จ: ${body.error || res.status}`);
-        window.alert(`อัปเดตไม่สำเร็จ: ${body.error || res.status}`);
+        const errMsg = `อัปเดตไม่สำเร็จ: ${body.error || res.status}`;
+        setSyncMsg(errMsg);
+        pushToast(errMsg, "error");
         return;
       }
       const doneMsg = `ดำเนินการเสร็จแล้ว! อัปเดตข้อมูล IP เกิน 90 วันสำเร็จ ${fmt(body.updated_count)} รายการ (ติ๊ก "ขอข้อมูลไม่ได้" + หมายเหตุ "ข้อมูลเกิน 90 วัน")`;
       setSyncMsg(doneMsg);
-      window.alert(doneMsg);
+      pushToast(doneMsg, "success");
       fetchEvents(true);
     } catch {
       setSyncMsg("เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์");
@@ -759,13 +765,17 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
       if (pendingCount === 0) {
         const msg = `ไม่พบรายการ DTAC/TRUE Mobile ที่เกิน 20 วัน (ก่อนวันที่ ${cutoffDate}) และยังไม่ได้หมายเหตุ`;
         setSyncMsg(msg);
-        window.alert(msg);
+        pushToast(msg, "info");
         return;
       }
-      const confirmed = window.confirm(
-        `พบรายการ IP ของ DTAC / TRUE Mobile ที่เกิน 20 วัน (ใช้งานก่อนวันที่ ${cutoffDate}) และยังไม่ได้ดำเนินการ จำนวน ${fmt(pendingCount)} รายการ\n\n` +
-          `ต้องการหมายเหตุในช่องผลลัพธ์เป็น "TRUE/DTAC ข้อมูลเกิน 20 วัน" และไฮไลท์พื้นสีฟ้าทั้งหมดใช่หรือไม่?`
-      );
+      const confirmed = await requestConfirm({
+        title: "ยืนยันหมายเหตุ DTAC/TRUE เกิน 20 วัน",
+        message:
+          `พบรายการ IP ของ DTAC / TRUE Mobile ที่เกิน 20 วัน (ใช้งานก่อนวันที่ ${cutoffDate}) และยังไม่ได้ดำเนินการ จำนวน ${fmt(pendingCount)} รายการ\n\n` +
+          `ต้องการหมายเหตุในช่องผลลัพธ์เป็น "TRUE/DTAC ข้อมูลเกิน 20 วัน" และไฮไลท์พื้นสีฟ้าทั้งหมดใช่หรือไม่?`,
+        confirmText: "ยืนยันอัปเดต",
+        tone: "warning",
+      });
       if (!confirmed) {
         setSyncMsg("");
         return;
@@ -774,13 +784,14 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
       const res = await fetch("/api/admin/events/expire-truedtac-20d", { method: "POST" });
       const body = await res.json();
       if (!res.ok) {
-        setSyncMsg(`อัปเดตไม่สำเร็จ: ${body.error || res.status}`);
-        window.alert(`อัปเดตไม่สำเร็จ: ${body.error || res.status}`);
+        const errMsg = `อัปเดตไม่สำเร็จ: ${body.error || res.status}`;
+        setSyncMsg(errMsg);
+        pushToast(errMsg, "error");
         return;
       }
       const doneMsg = `ดำเนินการเสร็จแล้ว! อัปเดตรายการ DTAC/TRUE Mobile เกิน 20 วันสำเร็จ ${fmt(body.updated_count)} รายการ (ไฮไลท์พื้นสีฟ้า + หมายเหตุ "TRUE/DTAC ข้อมูลเกิน 20 วัน")`;
       setSyncMsg(doneMsg);
-      window.alert(doneMsg);
+      pushToast(doneMsg, "success");
       fetchEvents(true);
     } catch {
       setSyncMsg("เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์");
@@ -800,7 +811,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
       if (totalToFix === 0) {
         const msg = "ตรวจสอบครบทุกไฟล์/ทุกรายการแล้ว: เวลา UTC และ UTC+7 ตรงกัน 100% (ไม่มีรายการเพี้ยน)";
         setSyncMsg(msg);
-        window.alert(msg);
+        pushToast(msg, "success");
         return;
       }
       const byPlatLines = ((checkBody.by_platform || []) as Array<{ platform: string; count: number }>)
@@ -811,12 +822,16 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
         .map((s) => `  - [${s.platform}] ${s.ip}: UTC ${s.utc_at} | เดิม ${s.local_time || "-"} → ใหม่ ${s.expected_local_time}`)
         .join("\n");
 
-      const confirmed = window.confirm(
-        `พบรายการที่เวลา UTC+7 ไม่ตรงกับเวลา UTC จากไฟล์ดิบ จำนวน ${fmt(totalToFix)} รายการ:\n` +
+      const confirmed = await requestConfirm({
+        title: "ยืนยันซ่อมเวลา UTC+7",
+        message:
+          `พบรายการที่เวลา UTC+7 ไม่ตรงกับเวลา UTC จากไฟล์ดิบ จำนวน ${fmt(totalToFix)} รายการ:\n` +
           `${byPlatLines}\n\n` +
           (sampleLines ? `ตัวอย่างรายการที่จะแก้ไข:\n${sampleLines}\n\n` : "") +
-          `ต้องการปรับแก้ทุกรายการให้ตรงกับไฟล์ดิบ (UTC + 7 ชั่วโมง) และคำนวณช่วงวันก่อเหตุ 7 วันใหม่ทั้งหมดใช่หรือไม่?`
-      );
+          `ต้องการปรับแก้ทุกรายการให้ตรงกับไฟล์ดิบ (UTC + 7 ชั่วโมง) และคำนวณช่วงวันก่อเหตุ 7 วันใหม่ทั้งหมดใช่หรือไม่?`,
+        confirmText: "ยืนยันซ่อมเวลา",
+        tone: "warning",
+      });
       if (!confirmed) {
         setSyncMsg("");
         return;
@@ -825,8 +840,9 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
       const res = await fetch("/api/admin/events/fix-utc-local", { method: "POST" });
       const body = await res.json();
       if (!res.ok) {
-        setSyncMsg(`ปรับแก้ไม่สำเร็จ: ${body.error || res.status}`);
-        window.alert(`ปรับแก้ไม่สำเร็จ: ${body.error || res.status}`);
+        const errMsg = `ปรับแก้ไม่สำเร็จ: ${body.error || res.status}`;
+        setSyncMsg(errMsg);
+        pushToast(errMsg, "error");
         return;
       }
       const doneMsg =
@@ -836,7 +852,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
         `• อัปเดตสถานะช่วงวันก่อเหตุ 7 วันใหม่: ${fmt(body.updated_window_match_count)} รายการ\n` +
         `• ตรวจสอบซ้ำคงเหลือรายการเพี้ยน: ${fmt(body.remaining_mismatch_count)} รายการ`;
       setSyncMsg(`ซ่อมเวลา UTC+7 สำเร็จ ${fmt(body.fixed_local_count)} รายการ (คงเหลือเพี้ยน ${fmt(body.remaining_mismatch_count)})`);
-      window.alert(doneMsg);
+      pushToast(doneMsg, "success", 10000);
       fetchEvents(true);
     } catch {
       setSyncMsg("เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์");
@@ -863,7 +879,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
             ? `ตรวจสอบเรียบร้อยแล้ว: พบ ${fmt(accCount)} บัญชีที่ขอข้อมูลครบทุก Case ID แล้ว และไม่มีรายการที่ต้องปิดงานเพิ่มหรือเปิดงานคืน`
             : `ตรวจสอบเรียบร้อยแล้ว: ยังไม่มีรายการที่ต้องปิดงานเพิ่มหรือเปิดงานคืน`;
         setSyncMsg(msg);
-        window.alert(msg);
+        pushToast(msg, "info");
         return;
       }
 
@@ -879,9 +895,12 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
         );
       }
 
-      const confirmed = window.confirm(
-        `สรุปผลการตรวจสอบความครอบคลุมทุก Case ID:\n\n${lines.join("\n\n")}\n\nต้องการดำเนินการอัปเดตทั้งหมดใช่หรือไม่?`
-      );
+      const confirmed = await requestConfirm({
+        title: "ยืนยันอัปเดตความครอบคลุม Case ID",
+        message: `สรุปผลการตรวจสอบความครอบคลุมทุก Case ID:\n\n${lines.join("\n\n")}\n\nต้องการดำเนินการอัปเดตทั้งหมดใช่หรือไม่?`,
+        confirmText: "ยืนยันอัปเดต",
+        tone: "primary",
+      });
       if (!confirmed) {
         setSyncMsg("");
         return;
@@ -890,8 +909,9 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
       const res = await fetch("/api/admin/events/complete-covered-cases", { method: "POST" });
       const body = await res.json();
       if (!res.ok) {
-        setSyncMsg(`อัปเดตไม่สำเร็จ: ${body.error || res.status}`);
-        window.alert(`อัปเดตไม่สำเร็จ: ${body.error || res.status}`);
+        const errMsg = `อัปเดตไม่สำเร็จ: ${body.error || res.status}`;
+        setSyncMsg(errMsg);
+        pushToast(errMsg, "error");
         return;
       }
       const doneParts: string[] = [];
@@ -903,7 +923,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
       }
       const doneMsg = `ดำเนินการเสร็จแล้ว! ${doneParts.join(" · ")}`;
       setSyncMsg(doneMsg);
-      window.alert(doneMsg);
+      pushToast(doneMsg, "success", 9000);
       fetchEvents(true);
     } catch {
       setSyncMsg("เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์");
@@ -2966,6 +2986,8 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
           }}
         />
       )}
+
+      {feedbackUI}
     </div>
   );
 }

@@ -66,6 +66,9 @@ export function normalizeIspName(networkName?: string | null, ownerName?: string
   // 9. Major Thai / Regional ISPs & Global Cloud / VPN / Content providers
   if (/\buih\b|united\s+information\s+highway/i.test(combined)) return "UIH";
   if (/bangmod/i.test(combined)) return "Bangmod Enterprise";
+  if (/zcom[-_\s]*thai|\bzcom\b|gmo[-_\s]*z\.?\s*com|จีเอ็มโอ[-\s]*แซด/i.test(combined)) {
+    return "ZCOM-THAI (GMO-Z.com)";
+  }
   if (/unitel-la|irt-unitel-la/i.test(combined)) return "Unitel (Laos)";
   if (/cloudflare/i.test(combined)) return "Cloudflare";
   if (/google/i.test(combined)) return "Google";

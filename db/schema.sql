@@ -248,3 +248,30 @@ CREATE TABLE IF NOT EXISTS isp_contacts (
   INDEX idx_isp_thai (is_thai_isp)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Seed / update verified Thai IDC contact: ZCOM-THAI
+INSERT INTO isp_contacts (
+  provider_code, provider_name, category, is_thai_isp, recipient, email_recipient,
+  head_office_address, aliases, primary_channel, language, notes
+) VALUES (
+  'ISP040',
+  'บริษัท จีเอ็มโอ-แซด คอม เน็ตดีไซน์ โฮลดิ้งส์ จำกัด (ZCOM-THAI)',
+  'Thai IDC / Cloud Hosting',
+  1,
+  'กรรมการผู้จัดการ บริษัท จีเอ็มโอ-แซด คอม เน็ตดีไซน์ โฮลดิ้งส์ จำกัด',
+  'กรรมการผู้จัดการ บริษัท จีเอ็มโอ-แซด คอม เน็ตดีไซน์ โฮลดิ้งส์ จำกัด',
+  'เลขที่ 3 อาคารฟอร์จูนทาวน์ ชั้น 22 ถนนรัชดาภิเษก แขวงดินแดง เขตดินแดง กรุงเทพมหานคร 10400',
+  'ZCOM-THAI, ZCOM, GMO-Z.com, GMO Z.com NetDesign Holdings, จีเอ็มโอ-แซด คอม เน็ตดีไซน์ โฮลดิ้งส์',
+  'หนังสือหมายเรียกพยานเอกสาร (ไปรษณีย์/ยื่นด้วยตนเอง)',
+  'TH',
+  'ZCOM-THAI = บริษัท จีเอ็มโอ-แซด คอม เน็ตดีไซน์ โฮลดิ้งส์ จำกัด'
+)
+ON DUPLICATE KEY UPDATE
+  provider_name = VALUES(provider_name),
+  category = VALUES(category),
+  is_thai_isp = VALUES(is_thai_isp),
+  recipient = VALUES(recipient),
+  email_recipient = VALUES(email_recipient),
+  head_office_address = VALUES(head_office_address),
+  aliases = VALUES(aliases),
+  language = VALUES(language),
+  notes = VALUES(notes);

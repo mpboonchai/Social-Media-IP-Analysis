@@ -19,6 +19,26 @@ export interface IspContactRow {
   notes: string;
 }
 
+const ZCOM_THAI_FALLBACK: IspContactRow = {
+  id: 0,
+  provider_code: "ISP040",
+  provider_name: "บริษัท จีเอ็มโอ-แซด คอม เน็ตดีไซน์ โฮลดิ้งส์ จำกัด (ZCOM-THAI)",
+  category: "Thai IDC / Cloud Hosting",
+  is_thai_isp: 1,
+  recipient: "กรรมการผู้จัดการ บริษัท จีเอ็มโอ-แซด คอม เน็ตดีไซน์ โฮลดิ้งส์ จำกัด",
+  email_recipient: "กรรมการผู้จัดการ บริษัท จีเอ็มโอ-แซด คอม เน็ตดีไซน์ โฮลดิ้งส์ จำกัด",
+  head_office_address:
+    "เลขที่ 3 อาคารฟอร์จูนทาวน์ ชั้น 22 ถนนรัชดาภิเษก แขวงดินแดง เขตดินแดง กรุงเทพมหานคร 10400",
+  aliases: "ZCOM-THAI, ZCOM, GMO-Z.com, GMO Z.com NetDesign Holdings, จีเอ็มโอ-แซด คอม เน็ตดีไซน์ โฮลดิ้งส์",
+  primary_channel: "หนังสือหมายเรียกพยานเอกสาร (ไปรษณีย์/ยื่นด้วยตนเอง)",
+  email_to: "",
+  email_cc: "",
+  email_subject_template: "",
+  email_body_template: "",
+  language: "TH",
+  notes: "ZCOM-THAI = บริษัท จีเอ็มโอ-แซด คอม เน็ตดีไซน์ โฮลดิ้งส์ จำกัด",
+};
+
 /**
  * Match an IP event's RDAP network_name + owner_name to the best isp_contacts record.
  */
@@ -91,6 +111,9 @@ export function matchIspContact(
   }
   if (/server\s*&\s*networking|san-idc/i.test(combined)) {
     return byCode.get("ISP038") || null;
+  }
+  if (/zcom[-_\s]*thai|\bzcom\b|gmo[-_\s]*z\.?\s*com|จีเอ็มโอ[-\s]*แซด/i.test(combined)) {
+    return byCode.get("ISP040") || ZCOM_THAI_FALLBACK;
   }
 
   // Generic alias / provider_name match across all 39 contacts (including Cloud / International)
@@ -175,6 +198,7 @@ const SHORT_CODE_MAP: Record<string, string> = {
   ISP037: "BANGMOD",
   ISP038: "SAN_IDC",
   ISP039: "TRUENET",
+  ISP040: "ZCOM_THAI",
 };
 
 export function getIspShortCode(contact: IspContactRow | null, fallbackName: string): string {

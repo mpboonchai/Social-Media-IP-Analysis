@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Save, Copy, CheckSquare, ArrowUpDown, RotateCcw, Download, FileSpreadsheet, Upload, FileText } from "lucide-react";
 import ColumnFilterPopover from "./ColumnFilterPopover";
 import SubpoenaBatchModal from "./SubpoenaBatchModal";
@@ -131,6 +131,30 @@ interface ExcelManagerViewProps {
 const uniq = (arr: Array<string | null | undefined>) =>
   Array.from(new Set(arr.map((v) => String(v || "").trim() || "(ว่าง)"))).sort();
 
+const AUTOCOMPLETE_FIELDS = [
+  "letter_number",
+  "result",
+  "entity_user_id",
+  "entity_name",
+  "entity_country",
+  "entity_address",
+  "entity_email",
+  "entity_phone",
+  "entity_payment",
+  "entity_account_no",
+  "access_service",
+  "access_datetime_local",
+  "access_ip",
+  "access_remote_port",
+  "access_ip_country",
+  "access_network",
+  "access_isp",
+] as const;
+
+type AutocompleteField = (typeof AUTOCOMPLETE_FIELDS)[number];
+const FIELD_HISTORY_STORAGE_KEY = "smip_excel_field_history_v1";
+const MAX_SUGGESTIONS_PER_FIELD = 200;
+
 export default function ExcelManagerView({
   records,
   totalFilteredCount,
@@ -154,12 +178,87 @@ export default function ExcelManagerView({
   const [subpoenaOpen, setSubpoenaOpen] = useState(false);
   const [subpoenaUseAllFiltered, setSubpoenaUseAllFiltered] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [fieldHistory, setFieldHistory] = useState<Partial<Record<AutocompleteField, string[]>>>({});
 
   const [bulkStatus, setBulkStatus] = useState<
     "" | "requested" | "replied" | "received" | "unavailable" | "no_ip_request_needed"
   >("");
   const [bulkLetter, setBulkLetter] = useState("");
   const [bulkResult, setBulkResult] = useState("");
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(FIELD_HISTORY_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as Partial<Record<AutocompleteField, unknown>>;
+      const clean: Partial<Record<AutocompleteField, string[]>> = {};
+      for (const f of AUTOCOMPLETE_FIELDS) {
+        if (Array.isArray(parsed?.[f])) {
+          clean[f] = parsed[f]
+            .map((v) => String(v || "").trim())
+            .filter(Boolean)
+            .slice(0, MAX_SUGGESTIONS_PER_FIELD);
+        }
+      }
+      setFieldHistory(clean);
+    } catch {
+      // Ignore storage errors (private mode / quota)
+    }
+  }, []);
+
+  function rememberSavedDrafts(updates: Array<RowDraft & { record_key: string }>) {
+    setFieldHistory((prev) => {
+      const next: Partial<Record<AutocompleteField, string[]>> = { ...prev };
+      let changed = false;
+      for (const f of AUTOCOMPLETE_FIELDS) {
+        const existing = next[f] ? [...next[f]] : [];
+        const seen = new Set(existing);
+        let fieldChanged = false;
+        for (const u of updates) {
+          const val = String(u[f] || "").trim();
+          if (val && !seen.has(val)) {
+            existing.unshift(val);
+            seen.add(val);
+            fieldChanged = true;
+            changed = true;
+          }
+        }
+        if (fieldChanged) {
+          next[f] = existing.slice(0, MAX_SUGGESTIONS_PER_FIELD);
+        }
+      }
+      if (changed) {
+        try {
+          window.localStorage.setItem(FIELD_HISTORY_STORAGE_KEY, JSON.stringify(next));
+        } catch {
+          // Ignore quota errors
+        }
+        return next;
+      }
+      return prev;
+    });
+  }
+
+  const suggestionsByField = useMemo(() => {
+    const out = {} as Record<AutocompleteField, string[]>;
+    const draftValues = Object.values(drafts);
+    for (const f of AUTOCOMPLETE_FIELDS) {
+      const seen = new Set<string>();
+      const list: string[] = [];
+      const push = (raw?: string | null) => {
+        const v = String(raw || "").trim();
+        if (!v || seen.has(v)) return;
+        seen.add(v);
+        list.push(v);
+      };
+      // Prioritize values already saved in localStorage history, then current drafts, then loaded DB rows
+      for (const v of fieldHistory[f] || []) push(v);
+      for (const d of draftValues) push(d[f]);
+      for (const r of records) push(r[f]);
+      out[f] = list.slice(0, MAX_SUGGESTIONS_PER_FIELD);
+    }
+    return out;
+  }, [records, drafts, fieldHistory]);
 
   function getRowDraft(row: ExcelEventRow): RowDraft {
     if (drafts[row.record_key]) return drafts[row.record_key];
@@ -239,6 +338,7 @@ export default function ExcelManagerView({
         setStatusMsg(`บันทึกไม่สำเร็จ: ${body.error || res.status}`);
         return;
       }
+      rememberSavedDrafts(updates);
       setDrafts({});
       setSelectedKeys([]);
       setStatusMsg(`บันทึกสำเร็จ ${body.updated} แถวเรียบร้อยแล้ว`);
@@ -808,6 +908,8 @@ export default function ExcelManagerView({
                     <td className="px-1.5 py-1 border-r border-[#163066]">
                       <input
                         type="text"
+                        list="excel-suggest-letter_number"
+                        autoComplete="off"
                         disabled={!isAdmin}
                         value={d.letter_number}
                         onChange={(e) => updateCell(row, "letter_number", e.target.value)}
@@ -818,6 +920,8 @@ export default function ExcelManagerView({
                     <td className="px-1.5 py-1 border-r border-[#163066]">
                       <input
                         type="text"
+                        list="excel-suggest-result"
+                        autoComplete="off"
                         disabled={!isAdmin}
                         value={d.result}
                         onChange={(e) => updateCell(row, "result", e.target.value)}
@@ -829,6 +933,8 @@ export default function ExcelManagerView({
                     <td className="px-1.5 py-1 border-r border-[#163066]">
                       <input
                         type="text"
+                        list="excel-suggest-entity_user_id"
+                        autoComplete="off"
                         disabled={!isAdmin}
                         value={d.entity_user_id}
                         onChange={(e) => updateCell(row, "entity_user_id", e.target.value)}
@@ -839,6 +945,8 @@ export default function ExcelManagerView({
                     <td className="px-1.5 py-1 border-r border-[#163066]">
                       <input
                         type="text"
+                        list="excel-suggest-entity_name"
+                        autoComplete="off"
                         disabled={!isAdmin}
                         value={d.entity_name}
                         onChange={(e) => updateCell(row, "entity_name", e.target.value)}
@@ -849,6 +957,8 @@ export default function ExcelManagerView({
                     <td className="px-1.5 py-1 border-r border-[#163066]">
                       <input
                         type="text"
+                        list="excel-suggest-entity_country"
+                        autoComplete="off"
                         disabled={!isAdmin}
                         value={d.entity_country}
                         onChange={(e) => updateCell(row, "entity_country", e.target.value)}
@@ -859,6 +969,8 @@ export default function ExcelManagerView({
                     <td className="px-1.5 py-1 border-r border-[#163066]">
                       <input
                         type="text"
+                        list="excel-suggest-entity_address"
+                        autoComplete="off"
                         disabled={!isAdmin}
                         value={d.entity_address}
                         onChange={(e) => updateCell(row, "entity_address", e.target.value)}
@@ -869,6 +981,8 @@ export default function ExcelManagerView({
                     <td className="px-1.5 py-1 border-r border-[#163066]">
                       <input
                         type="text"
+                        list="excel-suggest-entity_email"
+                        autoComplete="off"
                         disabled={!isAdmin}
                         value={d.entity_email}
                         onChange={(e) => updateCell(row, "entity_email", e.target.value)}
@@ -879,6 +993,8 @@ export default function ExcelManagerView({
                     <td className="px-1.5 py-1 border-r border-[#163066]">
                       <input
                         type="text"
+                        list="excel-suggest-entity_phone"
+                        autoComplete="off"
                         disabled={!isAdmin}
                         value={d.entity_phone}
                         onChange={(e) => updateCell(row, "entity_phone", e.target.value)}
@@ -889,6 +1005,8 @@ export default function ExcelManagerView({
                     <td className="px-1.5 py-1 border-r border-[#163066]">
                       <input
                         type="text"
+                        list="excel-suggest-entity_payment"
+                        autoComplete="off"
                         disabled={!isAdmin}
                         value={d.entity_payment}
                         onChange={(e) => updateCell(row, "entity_payment", e.target.value)}
@@ -899,6 +1017,8 @@ export default function ExcelManagerView({
                     <td className="px-1.5 py-1 border-r-2 border-r-emerald-500/40">
                       <input
                         type="text"
+                        list="excel-suggest-entity_account_no"
+                        autoComplete="off"
                         disabled={!isAdmin}
                         value={d.entity_account_no}
                         onChange={(e) => updateCell(row, "entity_account_no", e.target.value)}
@@ -910,6 +1030,8 @@ export default function ExcelManagerView({
                     <td className="px-1.5 py-1 border-r border-[#163066]">
                       <input
                         type="text"
+                        list="excel-suggest-access_service"
+                        autoComplete="off"
                         disabled={!isAdmin}
                         value={d.access_service}
                         onChange={(e) => updateCell(row, "access_service", e.target.value)}
@@ -920,6 +1042,8 @@ export default function ExcelManagerView({
                     <td className="px-1.5 py-1 border-r border-[#163066]">
                       <input
                         type="text"
+                        list="excel-suggest-access_datetime_local"
+                        autoComplete="off"
                         disabled={!isAdmin}
                         value={d.access_datetime_local}
                         onChange={(e) => updateCell(row, "access_datetime_local", e.target.value)}
@@ -930,6 +1054,8 @@ export default function ExcelManagerView({
                     <td className="px-1.5 py-1 border-r border-[#163066]">
                       <input
                         type="text"
+                        list="excel-suggest-access_ip"
+                        autoComplete="off"
                         disabled={!isAdmin}
                         value={d.access_ip}
                         onChange={(e) => updateCell(row, "access_ip", e.target.value)}
@@ -940,6 +1066,8 @@ export default function ExcelManagerView({
                     <td className="px-1.5 py-1 border-r border-[#163066]">
                       <input
                         type="text"
+                        list="excel-suggest-access_remote_port"
+                        autoComplete="off"
                         disabled={!isAdmin}
                         value={d.access_remote_port}
                         onChange={(e) => updateCell(row, "access_remote_port", e.target.value)}
@@ -950,6 +1078,8 @@ export default function ExcelManagerView({
                     <td className="px-1.5 py-1 border-r border-[#163066]">
                       <input
                         type="text"
+                        list="excel-suggest-access_ip_country"
+                        autoComplete="off"
                         disabled={!isAdmin}
                         value={d.access_ip_country}
                         onChange={(e) => updateCell(row, "access_ip_country", e.target.value)}
@@ -960,6 +1090,8 @@ export default function ExcelManagerView({
                     <td className="px-1.5 py-1 border-r border-[#163066]">
                       <input
                         type="text"
+                        list="excel-suggest-access_network"
+                        autoComplete="off"
                         disabled={!isAdmin}
                         value={d.access_network}
                         onChange={(e) => updateCell(row, "access_network", e.target.value)}
@@ -970,6 +1102,8 @@ export default function ExcelManagerView({
                     <td className="px-1.5 py-1">
                       <input
                         type="text"
+                        list="excel-suggest-access_isp"
+                        autoComplete="off"
                         disabled={!isAdmin}
                         value={d.access_isp}
                         onChange={(e) => updateCell(row, "access_isp", e.target.value)}
@@ -1000,6 +1134,15 @@ export default function ExcelManagerView({
           onSaved();
         }}
       />
+
+      {/* Shared autocomplete suggestion dropdowns (history + current drafts + loaded DB rows) */}
+      {AUTOCOMPLETE_FIELDS.map((field) => (
+        <datalist key={field} id={`excel-suggest-${field}`}>
+          {suggestionsByField[field].map((val) => (
+            <option key={val} value={val} />
+          ))}
+        </datalist>
+      ))}
     </div>
   );
 }

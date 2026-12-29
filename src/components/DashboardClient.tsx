@@ -26,6 +26,7 @@ import {
   ClipboardCheck,
   AlarmClock,
   Share2,
+  Building2,
 } from "lucide-react";
 import type { SessionUser } from "@/lib/auth";
 import ColumnFilterPopover from "./ColumnFilterPopover";
@@ -44,6 +45,7 @@ import CaseIdLinks from "./CaseIdLinks";
 import SubpoenaBoardView from "./SubpoenaBoardView";
 import ExpiryUrgencyView from "./ExpiryUrgencyView";
 import CrossCaseGraphView from "./CrossCaseGraphView";
+import IspRepliesSummaryView from "./IspRepliesSummaryView";
 import TabErrorBoundary from "./TabErrorBoundary";
 import { useConfirmToast } from "./ConfirmToastUI";
 import { formatDateDMY, formatDateTimeDMY, getCaseWindowHighlight, isTrueDtacOver20dResult } from "@/lib/date-format";
@@ -212,6 +214,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
     | "admins"
     | "dossier"
     | "subpoena_board"
+    | "isp_replies"
     | "urgency"
     | "cross_case"
   >("dashboard");
@@ -1766,6 +1769,17 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
             </button>
             <button
               type="button"
+              onClick={() => setActiveView("isp_replies")}
+              className={`px-3 py-2 rounded-lg text-xs sm:text-sm font-bold flex items-center gap-1.5 transition ${
+                activeView === "isp_replies"
+                  ? "bg-[#ffd000] text-[#05112b] shadow"
+                  : "text-violet-200 hover:bg-[#10285e]"
+              }`}
+            >
+              <Building2 className="w-4 h-4" /> สรุปผลตอบกลับ ISP
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveView("cross_case")}
               className={`px-3 py-2 rounded-lg text-xs sm:text-sm font-bold flex items-center gap-1.5 transition ${
                 activeView === "cross_case"
@@ -1996,6 +2010,18 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
               isAdmin={user.role === "master_admin"}
               onOpenCaseDossier={(cid) => setDossierModalCaseId(cid)}
               onStatusUpdated={() => fetchEvents(true)}
+            />
+          </TabErrorBoundary>
+        ) : activeView === "isp_replies" ? (
+          <TabErrorBoundary tabName="สรุปผลตอบกลับ ISP">
+            <IspRepliesSummaryView
+              onOpenCaseDossier={(cid) => setDossierModalCaseId(cid)}
+              onJumpToSearch={(q) => {
+                setSearch(q);
+                setDebouncedSearch(q);
+                setOffset(0);
+                setActiveView("dashboard");
+              }}
             />
           </TabErrorBoundary>
         ) : activeView === "cross_case" ? (

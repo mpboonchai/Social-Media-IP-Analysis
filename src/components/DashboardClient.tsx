@@ -801,6 +801,65 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
     }
   }
 
+  async function handleTagAis3bb() {
+    setSyncMsg("กำลังตรวจสอบกลุ่มเครือข่าย AIS เพื่อหา IP ที่ Resolved Name ลงท้าย .3bb.co.th / .3bb.in.th...");
+    try {
+      const checkRes = await fetch("/api/admin/events/tag-ais-3bb", { cache: "no-store" });
+      const checkBody = await checkRes.json();
+      if (!checkRes.ok) {
+        const errMsg = `ตรวจสอบไม่สำเร็จ: ${checkBody.error || checkRes.status}`;
+        setSyncMsg(errMsg);
+        pushToast(errMsg, "error");
+        return;
+      }
+      const pending = Number(checkBody.pending_scan_count || 0);
+      const tagged = Number(checkBody.already_tagged_count || 0);
+      if (pending === 0) {
+        const msg = `ไม่มีช่วง IP ของ AIS ที่รอตรวจสอบเพิ่ม (ติดป้าย (3BB) แล้ว ${fmt(tagged)} ช่วง)`;
+        setSyncMsg(msg);
+        pushToast(msg, "info");
+        return;
+      }
+      const confirmed = await requestConfirm({
+        title: "ตรวจ Resolved Name (.3bb.co.th / .3bb.in.th) ใน AIS",
+        message:
+          `พบช่วง IP ของกลุ่ม AIS ที่ยังไม่ติดป้าย (3BB) จำนวน ${fmt(pending)} ช่วง (ติดป้ายแล้ว ${fmt(tagged)} ช่วง)\n\n` +
+          `ระบบจะตรวจสอบ Reverse DNS (PTR) หากพบว่าลงท้ายด้วย .3bb.co.th หรือ .3bb.in.th จะวงเล็บ (3BB) ต่อท้ายชื่อ AIS และจัดเป็น AIS Fibre (3BB) อัตโนมัติ\n\n` +
+          `ต้องการดำเนินการเลยหรือไม่?`,
+        confirmText: "เริ่มตรวจสอบและติดป้าย (3BB)",
+        tone: "primary",
+      });
+      if (!confirmed) {
+        setSyncMsg("");
+        return;
+      }
+      setSyncMsg(`กำลังสแกน Reverse DNS ของ AIS (${fmt(pending)} ช่วง)...`);
+      const res = await fetch("/api/admin/events/tag-ais-3bb", { method: "POST" });
+      const body = await res.json();
+      if (!res.ok) {
+        const errMsg = `อัปเดตไม่สำเร็จ: ${body.error || res.status}`;
+        setSyncMsg(errMsg);
+        pushToast(errMsg, "error");
+        return;
+      }
+      const samples = ((body.samples || []) as Array<{ ip: string; new_name: string; ptr_host: string }>)
+        .slice(0, 4)
+        .map((s) => `• ${s.ip} → ${s.new_name} (${s.ptr_host})`)
+        .join("\n");
+      const doneMsg =
+        `ตรวจ Reverse DNS เสร็จสิ้น! สแกน ${fmt(body.scanned_ranges)} ช่วง · พบและวงเล็บ (3BB) เพิ่ม ${fmt(body.updated_ranges)} ช่วง` +
+        (samples ? `\n${samples}` : "");
+      setSyncMsg(`ติดป้าย (3BB) ใน AIS เพิ่ม ${fmt(body.updated_ranges)} ช่วง`);
+      pushToast(doneMsg, Number(body.updated_ranges || 0) > 0 ? "success" : "info", 10000);
+      if (Number(body.updated_ranges || 0) > 0) {
+        fetchEvents(true);
+      }
+    } catch {
+      setSyncMsg("เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์");
+      pushToast("เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์", "error");
+    }
+  }
+
   async function handleFixUtcLocal() {
     setSyncMsg("กำลังสแกนตรวจสอบเวลา UTC และ UTC+7 ทุกรายการในฐานข้อมูล...");
     try {
@@ -1315,6 +1374,13 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
                 title="สแกนทุกรายการในฐานข้อมูลและซ่อมเวลา UTC+7 ให้ตรงกับเวลา UTC จากไฟล์ดิบ (+7 ชั่วโมงเป๊ะทุกแถว)"
               >
                 <Clock className="w-3.5 h-3.5 text-[#ffd000]" /> ตรวจสอบ/ซ่อมเวลา UTC+7
+              </button>
+              <button
+                onClick={handleTagAis3bb}
+                className="px-3 py-1.5 rounded-lg bg-cyan-950/70 hover:bg-cyan-900 border border-cyan-400/50 text-cyan-200 flex items-center gap-1.5 font-medium"
+                title="สแกน Reverse DNS (Resolved Name) ของ IP กลุ่ม AIS — หากลงท้าย .3bb.co.th หรือ .3bb.in.th จะวงเล็บ (3BB) ต่อท้ายชื่อ AIS ให้อัตโนมัติ"
+              >
+                <RefreshCw className="w-3.5 h-3.5 text-cyan-300" /> ตรวจ AIS (3BB)
               </button>
             </div>
           </div>

@@ -11,7 +11,13 @@ export function normalizeIspName(networkName?: string | null, ownerName?: string
 
   if (!net && !own) return "ไม่ระบุ";
 
-  // 1. AIS: strictly separate Fibre (home internet) vs Mobile (AWN)
+  // 1. AIS: strictly separate Fibre (home internet), AIS (3BB), and Mobile (AWN)
+  if (
+    /ais|awn[\s_-]*co|advanced\s+wireless\s+network|advanced\s+info\s+service|\bsbn\b/i.test(combined) &&
+    /\(3bb\)|\.3bb\.(?:co|in)\.th/i.test(combined)
+  ) {
+    return "AIS Fibre (3BB)";
+  }
   if (/ais[\s_-]*fibre|aisfibre/i.test(combined)) {
     return "AIS Fibre";
   }

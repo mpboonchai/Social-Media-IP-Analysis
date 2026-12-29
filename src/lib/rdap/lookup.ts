@@ -1,7 +1,37 @@
+import dns from "node:dns/promises";
 import type mysql from "mysql2/promise";
 import { ipToBuffer, normalizeCountry } from "../ip-utils";
 import { classifyIpNetworkCategory } from "../ip-category";
 import { normalizeIspName } from "../isp-normalize";
+
+export function is3bbResolvedHost(hostname: string): boolean {
+  return /\.3bb\.(?:co|in)\.th\.?$/i.test(String(hostname || "").trim());
+}
+
+export function isAisNetworkText(network: string, owner: string): boolean {
+  return /ais|awn[\s_-]*co|advanced\s+wireless|advanced\s+info|\bsbn\b/i.test(
+    `${network || ""} ${owner || ""}`
+  );
+}
+
+export function append3bbTag(networkName: string): string {
+  const base = String(networkName || "").trim();
+  if (!base) return "AIS (3BB)";
+  if (/\(3bb\)/i.test(base)) return base;
+  return `${base} (3BB)`.slice(0, 255);
+}
+
+export async function resolvePtrHostnames(ip: string, timeoutMs = 1_500): Promise<string[]> {
+  try {
+    const hosts = await Promise.race<string[]>([
+      dns.reverse(ip),
+      new Promise<string[]>((resolve) => setTimeout(() => resolve([]), timeoutMs)),
+    ]);
+    return Array.isArray(hosts) ? hosts : [];
+  } catch {
+    return [];
+  }
+}
 
 interface RdapEntity {
   vcardArray?: unknown[];
@@ -55,6 +85,11 @@ function extractOwnerFromEntities(entities?: RdapEntity[]): string {
     }
   }
   return names.slice(0, 3).join("; ").slice(0, 255);
+}
+
+export function invalidateRdapRangeCache(): void {
+  globalRdap.rdapRanges = undefined;
+  globalRdap.rdapLoadedAt = 0;
 }
 
 /**
@@ -148,8 +183,17 @@ export async function lookupOrFetchRdap(
     if (fromParsed.version !== toParsed.version) return { id: null, source: "miss" };
 
     const country = normalizeCountry(data.country || "");
-    const network = String(data.name || "").trim().slice(0, 255);
+    let network = String(data.name || "").trim().slice(0, 255);
     const owner = extractOwnerFromEntities(data.entities);
+
+    // If AIS/AWN IP resolves via Reverse DNS (PTR) to *.3bb.co.th or *.3bb.in.th, tag network as "... (3BB)"
+    if (isAisNetworkText(network, owner)) {
+      const ptrHosts = await resolvePtrHostnames(ip, 1_500);
+      if (ptrHosts.some((h) => is3bbResolvedHost(h))) {
+        network = append3bbTag(network);
+      }
+    }
+
     const networkCategory = classifyIpNetworkCategory(country, network, owner);
     const ispGroup = normalizeIspName(network, owner).slice(0, 120);
 

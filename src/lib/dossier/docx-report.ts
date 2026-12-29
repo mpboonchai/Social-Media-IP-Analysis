@@ -324,13 +324,27 @@ export async function generateCaseDossierDocx(
       wTable(
         [
           { text: "#", widthPct: 4, align: "center" },
-          { text: "ชื่อแอดมิน / Facebook UID", widthPct: 26 },
-          { text: "เพจในคดีที่ดูแล", widthPct: 20 },
-          { text: "จำนวน IP", widthPct: 8, align: "center" },
-          { text: "ความเชื่อมโยงกับเพจอื่น / เลข Case ID อื่นในฐานข้อมูล", widthPct: 42 },
+          { text: "ชื่อแอดมิน / Facebook UID", widthPct: 22 },
+          { text: "ช่วงวันใช้งาน (รวมวัน)", widthPct: 16 },
+          { text: "สถานะช่วงก่อเหตุ 7 วัน", widthPct: 16, align: "center" },
+          { text: "IP รวม / 7 วัน", widthPct: 10, align: "center" },
+          { text: "ความเชื่อมโยงกับเพจอื่น / เลข Case ID อื่นในฐานข้อมูล", widthPct: 32 },
         ],
         dossier.admins.slice(0, 50).map((ad, idx) => {
           const hasCross = ad.other_pages.length > 0;
+          const inExact = ad.exact_day_events > 0;
+          const in7d = ad.window_7d_events > 0;
+          const fill = inExact ? "FEE2E2" : in7d ? "FEF3C7" : hasCross ? "FEF2F2" : "";
+          const windowStatus = inExact
+            ? `ตรงวันรับแจ้ง (${fmtNum(ad.exact_day_events)} IP)`
+            : in7d
+            ? `ช่วง ±3 วัน (${fmtNum(ad.window_7d_events)} IP)`
+            : "ไม่พบช่วง 7 วัน";
+          const dateRange = ad.first_seen
+            ? `${formatDateDMY(ad.first_seen.slice(0, 10))} – ${formatDateDMY(
+                ad.last_seen.slice(0, 10)
+              )} (${fmtNum(ad.active_days_count)} วัน)`
+            : "-";
           const crossText = hasCross
             ? ad.other_pages
                 .slice(0, 8)
@@ -343,15 +357,22 @@ export async function generateCaseDossierDocx(
                 .join(" ; ")
             : "ไม่พบความเชื่อมโยงเพจอื่น";
           return [
-            { text: String(idx + 1), align: "center", fill: hasCross ? "FEF2F2" : "" },
-            { text: ad.display_name, bold: true, fill: hasCross ? "FEF2F2" : "" },
-            { text: ad.accounts_in_case.join(" / "), fill: hasCross ? "FEF2F2" : "" },
-            { text: fmtNum(ad.event_count), align: "center", fill: hasCross ? "FEF2F2" : "" },
+            { text: String(idx + 1), align: "center", fill },
+            { text: ad.display_name, bold: true, fill },
+            { text: dateRange, fill },
+            {
+              text: windowStatus,
+              align: "center",
+              bold: inExact || in7d,
+              color: inExact ? "B91C1C" : in7d ? "B45309" : "64748B",
+              fill,
+            },
+            { text: `${fmtNum(ad.event_count)} / ${fmtNum(ad.window_7d_events)}`, align: "center", fill },
             {
               text: crossText,
               bold: hasCross,
               color: hasCross ? "B91C1C" : "64748B",
-              fill: hasCross ? "FEF2F2" : "",
+              fill,
             },
           ];
         })

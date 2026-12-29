@@ -68,6 +68,8 @@ export default function CaseDossierView({
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
   const [subpoenaOpen, setSubpoenaOpen] = useState(false);
 
+  const [adminTimelineOnly7d, setAdminTimelineOnly7d] = useState(false);
+
   useEffect(() => {
     if (initialCaseId.trim()) {
       setActiveCaseId(initialCaseId.trim());
@@ -708,9 +710,17 @@ export default function CaseDossierView({
 
                   {/* Right: Page Admins & Cross-Case Admin Network */}
                   <div className="rounded-xl bg-[#0a1d45] border border-[#1d3a78] p-4 space-y-2.5">
-                    <h3 className="text-sm font-bold text-[#ffd000] flex items-center gap-2">
-                      <UserCheck className="w-4 h-4" />
-                      แอดมินเพจ & ความเชื่อมโยงข้ามเพจ/ข้ามคดี ({fmt(dossier.admins.length)} คน)
+                    <h3 className="text-sm font-bold text-[#ffd000] flex flex-wrap items-center justify-between gap-2">
+                      <span className="flex items-center gap-2">
+                        <UserCheck className="w-4 h-4" />
+                        แอดมินเพจ & ความเชื่อมโยงข้ามเพจ/ข้ามคดี ({fmt(dossier.admins.length)} คน)
+                      </span>
+                      {dossier.admins.some((a) => a.window_7d_events > 0) && (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[10px] font-bold">
+                          ใช้งานช่วงก่อเหตุ 7 วัน:{" "}
+                          {fmt(dossier.admins.filter((a) => a.window_7d_events > 0).length)} คน
+                        </span>
+                      )}
                     </h3>
                     {dossier.admins.length === 0 ? (
                       <div className="rounded-lg bg-[#05112b] border border-[#1d3a78] py-8 text-center text-blue-300">
@@ -720,19 +730,54 @@ export default function CaseDossierView({
                       <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
                         {dossier.admins.map((ad) => {
                           const hasCross = ad.other_pages.length > 0;
+                          const inExactDay = ad.exact_day_events > 0;
+                          const inWindow7d = ad.window_7d_events > 0;
+                          const cardCls = inExactDay
+                            ? "bg-rose-950/40 border-rose-400/70 ring-1 ring-rose-500/30"
+                            : inWindow7d
+                            ? "bg-amber-950/30 border-amber-400/60"
+                            : hasCross
+                            ? "bg-rose-950/25 border-rose-500/45"
+                            : "bg-[#05112b] border-[#1d3a78]";
                           return (
                             <div
                               key={ad.admin_key}
-                              className={`rounded-lg p-3 space-y-1.5 border ${
-                                hasCross
-                                  ? "bg-rose-950/30 border-rose-500/50"
-                                  : "bg-[#05112b] border-[#1d3a78]"
-                              }`}
+                              className={`rounded-lg p-3 space-y-1.5 border ${cardCls}`}
                             >
                               <div className="flex items-start justify-between gap-2">
-                                <div className="font-bold text-white">{ad.display_name}</div>
+                                <div className="font-bold text-white min-w-0 break-words">
+                                  {ad.display_name}
+                                </div>
                                 <span className="font-mono text-[11px] text-blue-200 shrink-0">
                                   {fmt(ad.event_count)} IP ในคดีนี้
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                                {inExactDay ? (
+                                  <span className="px-2 py-0.5 rounded-full bg-rose-600/30 border border-rose-400/70 text-rose-100 font-bold">
+                                    ● ใช้งานตรงวันรับแจ้ง ({fmt(ad.exact_day_events)} IP)
+                                  </span>
+                                ) : inWindow7d ? (
+                                  <span className="px-2 py-0.5 rounded-full bg-amber-500/25 border border-amber-400/60 text-amber-200 font-bold">
+                                    ● ใช้งานช่วงก่อเหตุ 7 วัน ({fmt(ad.window_7d_events)} IP)
+                                  </span>
+                                ) : (
+                                  <span className="px-2 py-0.5 rounded-full bg-slate-800/80 border border-slate-600/60 text-slate-300">
+                                    ไม่พบใช้งานช่วง 7 วัน
+                                  </span>
+                                )}
+                                {ad.window_7d_events > 0 && inExactDay && (
+                                  <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-200 font-semibold">
+                                    รวมช่วง 7 วัน: {fmt(ad.window_7d_events)} IP
+                                  </span>
+                                )}
+                                <span className="text-blue-300 font-mono">
+                                  ใช้งาน {fmt(ad.active_days_count)} วัน
+                                  {ad.first_seen
+                                    ? ` (${formatDateDMY(ad.first_seen.slice(0, 10))} – ${formatDateDMY(
+                                        ad.last_seen.slice(0, 10)
+                                      )})`
+                                    : ""}
                                 </span>
                               </div>
                               {hasCross && (
@@ -770,6 +815,193 @@ export default function CaseDossierView({
                     )}
                   </div>
                 </div>
+
+                {/* 3.5 Admin Usage Timeline Analysis Table */}
+                {dossier.admins.length > 0 && (() => {
+                  const exactAdminsCount = dossier.admins.filter((a) => a.exact_day_events > 0).length;
+                  const win7AdminsCount = dossier.admins.filter((a) => a.window_7d_events > 0).length;
+                  const outsideAdminsCount = dossier.admins.length - win7AdminsCount;
+                  return (
+                    <div className="rounded-xl bg-[#0a1d45] border border-[#1d3a78] p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="space-y-0.5">
+                          <h3 className="text-sm font-bold text-[#ffd000] flex items-center gap-2">
+                            <UserCheck className="w-4 h-4" />
+                            ตารางวิเคราะห์เส้นไทม์ไลน์การใช้งานแอดมินเพจ (ยืนยันช่วงเวลาใช้งานเทียบวันเกิดเหตุ 7 วัน)
+                          </h3>
+                          <p className="text-[11px] text-blue-200">
+                            อิงจากประวัติวันเวลา UTC+7 ที่ผูกกับชื่อแอดมินในไฟล์ Meta · เทียบกับวันรับแจ้งเหตุ:{" "}
+                            <span className="font-mono text-white font-semibold">
+                              {dossier.reported_dates.length
+                                ? dossier.reported_dates.map((d) => formatDateDMY(d)).join(", ")
+                                : "ไม่ระบุ"}
+                            </span>
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                          <span className="px-2 py-0.5 rounded-full bg-rose-600/25 border border-rose-400/60 text-rose-200 font-bold">
+                            ตรงวันรับแจ้ง: {fmt(exactAdminsCount)} คน
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-200 font-bold">
+                            ช่วง 7 วัน (±3 วัน): {fmt(win7AdminsCount)} คน
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-slate-800/80 border border-slate-600/60 text-slate-300">
+                            นอกช่วง 7 วันเท่านั้น: {fmt(outsideAdminsCount)} คน
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setAdminTimelineOnly7d((v) => !v)}
+                            className={`px-2.5 py-1 rounded-lg border font-semibold transition-colors ${
+                              adminTimelineOnly7d
+                                ? "bg-[#ffd000] border-[#ffd000] text-[#05112b]"
+                                : "bg-[#05112b] border-[#244894] text-blue-100 hover:border-[#ffd000]"
+                            }`}
+                          >
+                            {adminTimelineOnly7d ? "แสดงเฉพาะวันช่วง 7 วัน" : "แสดงทุกวัน"}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="overflow-x-auto rounded-lg border border-[#1d3a78]">
+                        <table className="w-full text-xs text-left border-collapse">
+                          <thead className="bg-[#05112b] text-blue-200 text-[11px]">
+                            <tr className="border-b border-[#1d3a78]">
+                              <th className="px-2.5 py-2 text-center w-8">#</th>
+                              <th className="px-3 py-2 min-w-[200px]">แอดมินเพจ / UID</th>
+                              <th className="px-3 py-2 min-w-[165px]">สถานะยืนยันช่วงก่อเหตุ</th>
+                              <th className="px-3 py-2 min-w-[155px]">ช่วงวันใช้งาน (แรก – ล่าสุด)</th>
+                              <th className="px-2.5 py-2 text-center min-w-[125px]">IP ทั้งหมด / 7 วัน / วันแจ้ง</th>
+                              <th className="px-3 py-2 min-w-[300px]">เส้นไทม์ไลน์วันที่เข้ามาใช้งาน (UTC+7)</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#163066]">
+                            {dossier.admins.map((ad, idx) => {
+                              const inExact = ad.exact_day_events > 0;
+                              const in7d = ad.window_7d_events > 0;
+                              const rowCls = inExact
+                                ? "bg-rose-950/30 hover:bg-rose-950/45"
+                                : in7d
+                                ? "bg-amber-950/20 hover:bg-amber-950/35"
+                                : "bg-[#071638]/70 hover:bg-[#0d2252]";
+                              const timelineDays = adminTimelineOnly7d
+                                ? ad.daily_timeline.filter((d) => d.highlight !== null)
+                                : ad.daily_timeline;
+                              const winDays = timelineDays.filter((d) => d.highlight !== null);
+                              const otherDays = timelineDays.filter((d) => d.highlight === null);
+                              const visibleOtherDays = otherDays.slice(-8);
+                              const hiddenOtherCount = Math.max(0, otherDays.length - visibleOtherDays.length);
+                              const displayDays = [...winDays, ...visibleOtherDays].sort((a, b) =>
+                                a.date.localeCompare(b.date)
+                              );
+                              return (
+                                <tr key={ad.admin_key} className={rowCls}>
+                                  <td className="px-2.5 py-2.5 text-center font-mono text-slate-400">{idx + 1}</td>
+                                  <td className="px-3 py-2.5">
+                                    <div className="font-bold text-white break-words">{ad.display_name}</div>
+                                    {ad.other_pages.length > 0 && (
+                                      <div className="text-[10px] text-rose-300 font-semibold mt-0.5">
+                                        เชื่อมเพจ/คดีอื่น {fmt(ad.other_pages.length)} เพจ
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="px-3 py-2.5">
+                                    {inExact ? (
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-600/30 border border-rose-400/70 text-rose-100 font-bold text-[11px]">
+                                        ยืนยัน: ตรงวันรับแจ้ง
+                                      </span>
+                                    ) : in7d ? (
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/25 border border-amber-400/60 text-amber-200 font-bold text-[11px]">
+                                        ยืนยัน: ช่วง 7 วัน (±3)
+                                      </span>
+                                    ) : (
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-800/80 border border-slate-600/60 text-slate-300 text-[11px]">
+                                        ไม่พบช่วงก่อเหตุ 7 วัน
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="px-3 py-2.5 font-mono text-[11px] text-blue-100">
+                                    {ad.first_seen ? (
+                                      <>
+                                        <div>
+                                          {formatDateDMY(ad.first_seen.slice(0, 10))} –{" "}
+                                          {formatDateDMY(ad.last_seen.slice(0, 10))}
+                                        </div>
+                                        <div className="text-[10px] text-blue-300">
+                                          รวมใช้งาน {fmt(ad.active_days_count)} วัน
+                                          {ad.window_7d_days_count > 0
+                                            ? ` (ในช่วง 7 วัน: ${fmt(ad.window_7d_days_count)} วัน)`
+                                            : ""}
+                                        </div>
+                                      </>
+                                    ) : (
+                                      "—"
+                                    )}
+                                  </td>
+                                  <td className="px-2.5 py-2.5 text-center font-mono text-[11px]">
+                                    <span className="text-white font-semibold">{fmt(ad.event_count)}</span>
+                                    <span className="text-slate-400"> / </span>
+                                    <span className={in7d ? "text-amber-300 font-bold" : "text-slate-400"}>
+                                      {fmt(ad.window_7d_events)}
+                                    </span>
+                                    <span className="text-slate-400"> / </span>
+                                    <span className={inExact ? "text-rose-300 font-bold" : "text-slate-400"}>
+                                      {fmt(ad.exact_day_events)}
+                                    </span>
+                                  </td>
+                                  <td className="px-3 py-2.5">
+                                    {displayDays.length === 0 ? (
+                                      <span className="text-slate-400 text-[11px]">
+                                        {adminTimelineOnly7d ? "ไม่มีวันที่ใช้งานอยู่ในช่วง 7 วัน" : "ไม่มีข้อมูลวันเวลา"}
+                                      </span>
+                                    ) : (
+                                      <div className="flex flex-wrap items-center gap-1">
+                                        {hiddenOtherCount > 0 && (
+                                          <span
+                                            className="px-1.5 py-0.5 rounded bg-[#05112b] border border-[#244894] text-[10px] text-slate-300 font-mono"
+                                            title={otherDays
+                                              .map((d) => `${formatDateDMY(d.date)} (${d.event_count} IP)`)
+                                              .join(", ")}
+                                          >
+                                            +{fmt(hiddenOtherCount)} วันอื่น
+                                          </span>
+                                        )}
+                                        {displayDays.map((day) => {
+                                          const chipCls =
+                                            day.highlight === "reported_day"
+                                              ? "bg-rose-600/35 border-rose-400/80 text-rose-100 font-bold"
+                                              : day.highlight === "window_7d"
+                                              ? "bg-amber-500/25 border-amber-400/70 text-amber-200 font-bold"
+                                              : "bg-[#05112b] border-[#244894] text-blue-200";
+                                          const label =
+                                            day.highlight === "reported_day"
+                                              ? "ตรงวันรับแจ้ง"
+                                              : day.highlight === "window_7d"
+                                              ? "ช่วง ±3 วัน"
+                                              : "นอกช่วง 7 วัน";
+                                          return (
+                                            <span
+                                              key={day.date}
+                                              title={`${formatDateDMY(day.date)} (${label}) · ${fmt(
+                                                day.event_count
+                                              )} รายการ · ${fmt(day.unique_ip_count)} IP ไม่ซ้ำ`}
+                                              className={`px-1.5 py-0.5 rounded border text-[10px] font-mono ${chipCls}`}
+                                            >
+                                              {formatDateDMY(day.date)} ({fmt(day.event_count)})
+                                            </span>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* 4. Cross-Case Shared Thai Subscriber IPs + Subpoena Letters */}
                 <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">

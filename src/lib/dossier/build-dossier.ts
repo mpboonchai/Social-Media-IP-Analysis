@@ -21,14 +21,26 @@ export interface CaseDirectoryItem {
   identified_entities: number;
 }
 
+export interface DossierAdminTimelineDay {
+  date: string;
+  event_count: number;
+  unique_ip_count: number;
+  highlight: "reported_day" | "window_7d" | null;
+}
+
 export interface DossierAdminItem {
   admin_key: string;
   display_name: string;
   uid: string;
   event_count: number;
+  exact_day_events: number;
+  window_7d_events: number;
+  active_days_count: number;
+  window_7d_days_count: number;
   accounts_in_case: string[];
   first_seen: string;
   last_seen: string;
+  daily_timeline: DossierAdminTimelineDay[];
   other_pages: Array<{
     account_name: string;
     platform: string;
@@ -681,9 +693,19 @@ export async function buildCaseDossier(
       display_name: string;
       uid: string;
       event_count: number;
+      exact_day_events: number;
+      window_7d_events: number;
       accounts: Set<string>;
       first_seen: string;
       last_seen: string;
+      dailyMap: Map<
+        string,
+        {
+          event_count: number;
+          ips: Set<string>;
+          highlight: "reported_day" | "window_7d" | null;
+        }
+      >;
     }
   >();
 
@@ -842,19 +864,43 @@ export async function buildCaseDossier(
             display_name: parsed.display,
             uid: parsed.uid,
             event_count: 0,
+            exact_day_events: 0,
+            window_7d_events: 0,
             accounts: new Set<string>(),
             first_seen: "",
             last_seen: "",
+            dailyMap: new Map(),
           };
           adminMap.set(parsed.key, adm);
         } else if (parsed.display.length > adm.display_name.length) {
           adm.display_name = parsed.display;
         }
         adm.event_count += 1;
+        if (hl === "reported_day") {
+          adm.exact_day_events += 1;
+          adm.window_7d_events += 1;
+        } else if (hl === "window_7d") {
+          adm.window_7d_events += 1;
+        }
         if (r.account) adm.accounts.add(String(r.account));
         if (lt) {
           if (!adm.first_seen || lt < adm.first_seen) adm.first_seen = lt;
           if (!adm.last_seen || lt > adm.last_seen) adm.last_seen = lt;
+          const dayStr = lt.slice(0, 10);
+          if (/^\d{4}-\d{2}-\d{2}$/.test(dayStr)) {
+            let dayEntry = adm.dailyMap.get(dayStr);
+            if (!dayEntry) {
+              dayEntry = { event_count: 0, ips: new Set<string>(), highlight: null };
+              adm.dailyMap.set(dayStr, dayEntry);
+            }
+            dayEntry.event_count += 1;
+            if (ipStr && !Number(r.no_ip_data)) dayEntry.ips.add(ipStr);
+            if (hl === "reported_day") {
+              dayEntry.highlight = "reported_day";
+            } else if (hl === "window_7d" && dayEntry.highlight !== "reported_day") {
+              dayEntry.highlight = "window_7d";
+            }
+          }
         }
       }
     }
@@ -1094,18 +1140,39 @@ export async function buildCaseDossier(
         }
       }
       otherPages.sort((x, y) => y.event_count - x.event_count);
+      const dailyTimeline = Array.from(a.dailyMap.entries())
+        .sort(([d1], [d2]) => d1.localeCompare(d2))
+        .map(([date, info]) => ({
+          date,
+          event_count: info.event_count,
+          unique_ip_count: info.ips.size,
+          highlight: info.highlight,
+        }));
+      const window7dDaysCount = dailyTimeline.filter((d) => d.highlight !== null).length;
       return {
         admin_key: a.admin_key,
         display_name: a.display_name,
         uid: a.uid,
         event_count: a.event_count,
+        exact_day_events: a.exact_day_events,
+        window_7d_events: a.window_7d_events,
+        active_days_count: dailyTimeline.length,
+        window_7d_days_count: window7dDaysCount,
         accounts_in_case: Array.from(a.accounts),
         first_seen: a.first_seen,
         last_seen: a.last_seen,
+        daily_timeline: dailyTimeline,
         other_pages: otherPages,
       };
     })
-    .sort((a, b) => b.other_pages.length - a.other_pages.length || b.event_count - a.event_count);
+    .sort(
+      (a, b) =>
+        (b.exact_day_events > 0 ? 1 : 0) - (a.exact_day_events > 0 ? 1 : 0) ||
+        (b.window_7d_events > 0 ? 1 : 0) - (a.window_7d_events > 0 ? 1 : 0) ||
+        b.other_pages.length - a.other_pages.length ||
+        b.window_7d_events - a.window_7d_events ||
+        b.event_count - a.event_count
+    );
 
   const crossCaseIps: DossierCrossCaseIp[] = crossIpRows.map((r) => {
     const ipStr = String(r.ip || "");

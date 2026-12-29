@@ -490,17 +490,26 @@ export async function POST(req: NextRequest) {
         line: { color: "10B981", pt: 1.2 },
       });
       const subContact = [h.entity_phone, h.entity_email].filter(Boolean).join(" · ");
+      const repStr =
+        h.entity_representatives && h.entity_representatives.length > 0
+          ? `ดำเนินการแทน: ${h.entity_representatives.join(", ")}`
+          : "";
       sl3.addText(
-        `${h.entity_name.slice(0, 42)}${subContact ? `\n${subContact.slice(0, 44)}` : ""}`,
+        [
+          { text: `${h.entity_name.slice(0, 42)}\n`, options: { fontSize: 10, bold: true, color: "A7F3D0" } },
+          ...(repStr
+            ? [{ text: `${repStr.slice(0, 46)}\n`, options: { fontSize: 9.5, bold: true, color: "67E8F9" } }]
+            : []),
+          ...(subContact
+            ? [{ text: subContact.slice(0, 46), options: { fontSize: 8.5, color: "CBD5E1" } }]
+            : []),
+        ],
         {
           x: 4.67,
-          y: y + 0.08,
+          y: y + 0.05,
           w: 3.6,
-          h: 0.68,
+          h: 0.74,
           fontFace: "Sarabun",
-          fontSize: 10,
-          bold: true,
-          color: "A7F3D0",
           valign: "middle",
           margin: 0,
         }
@@ -564,21 +573,27 @@ export async function POST(req: NextRequest) {
   const tableRows: PptxGenJS.TableRow[] = [
     [
       { text: "#", options: { bold: true, color: "05112B", fill: { color: "FFD000" }, align: "center" } },
-      { text: "ISP ต้นทาง / ผู้เช่าช่วง", options: { bold: true, color: "05112B", fill: { color: "FFD000" } } },
+      { text: "ISP ต้นทาง / ผู้เช่าช่วง (ผู้ดำเนินการแทน)", options: { bold: true, color: "05112B", fill: { color: "FFD000" } } },
       { text: "Access IP : Port (Hop-2)", options: { bold: true, color: "05112B", fill: { color: "FFD000" } } },
       { text: "วันเวลา (UTC+7)", options: { bold: true, color: "05112B", fill: { color: "FFD000" } } },
       { text: "ISP ปลายทาง (ไทย)", options: { bold: true, color: "05112B", fill: { color: "FFD000" } } },
       { text: "Case ID", options: { bold: true, color: "05112B", fill: { color: "FFD000" } } },
     ],
     ...(thaiHops.length
-      ? thaiHops.map((h, i) => [
-          { text: String(i + 1), options: { align: "center" as const, color: "CBD5E1" } },
-          { text: `${h.source_isp} / ${h.entity_name.slice(0, 26)}`, options: { color: "FFFFFF" } },
-          { text: `${h.access_ip}${h.access_remote_port ? `:${h.access_remote_port}` : ""}`, options: { bold: true, color: "FDE047" } },
-          { text: h.access_datetime_local || "-", options: { color: "6EE7B7" } },
-          { text: h.access_isp || h.access_network || "-", options: { color: "BAE6FD" } },
-          { text: h.tpo_code || "-", options: { color: "F8FAFC" } },
-        ])
+      ? thaiHops.map((h, i) => {
+          const repLine =
+            h.entity_representatives && h.entity_representatives.length > 0
+              ? `\nดำเนินการแทน: ${h.entity_representatives.join(", ").slice(0, 34)}`
+              : "";
+          return [
+            { text: String(i + 1), options: { align: "center" as const, color: "CBD5E1" } },
+            { text: `${h.source_isp} / ${h.entity_name.slice(0, 26)}${repLine}`, options: { color: "FFFFFF" } },
+            { text: `${h.access_ip}${h.access_remote_port ? `:${h.access_remote_port}` : ""}`, options: { bold: true, color: "FDE047" } },
+            { text: h.access_datetime_local || "-", options: { color: "6EE7B7" } },
+            { text: h.access_isp || h.access_network || "-", options: { color: "BAE6FD" } },
+            { text: h.tpo_code || "-", options: { color: "F8FAFC" } },
+          ];
+        })
       : [
           [
             {

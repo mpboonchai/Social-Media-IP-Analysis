@@ -492,6 +492,14 @@ export default function IspRepliesSlideDeck({
                   <div className="text-xs font-bold text-emerald-200 truncate" title={h.entity_name}>
                     {h.entity_name}
                   </div>
+                  {h.entity_representatives && h.entity_representatives.length > 0 && (
+                    <div
+                      className="text-[11px] text-cyan-200 font-bold truncate mt-0.5"
+                      title={`ดำเนินการแทน: ${h.entity_representatives.join(", ")}`}
+                    >
+                      ดำเนินการแทน: <span className="text-white">{h.entity_representatives.join(", ")}</span>
+                    </div>
+                  )}
                   <div className="text-[10px] text-slate-300 font-mono truncate mt-0.5">
                     {[h.entity_phone, h.entity_email].filter(Boolean).join(" · ") || "—"}
                   </div>

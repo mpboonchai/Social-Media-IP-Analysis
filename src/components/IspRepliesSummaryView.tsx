@@ -214,8 +214,12 @@ export default function IspRepliesSummaryView({ onOpenCaseDossier, onJumpToSearc
           ]
             .filter(Boolean)
             .join(", ");
+          const repText =
+            s.entity_representatives && s.entity_representatives.length > 0
+              ? ` | บุคคลดำเนินการแทน: ${s.entity_representatives.join(", ")}`
+              : "";
           lines.push(
-            `      • ${s.entity_name}${contactBits ? ` (${contactBits})` : ""} [${fmt(s.event_count)} IP]`
+            `      • ${s.entity_name}${repText}${contactBits ? ` (${contactBits})` : ""} [${fmt(s.event_count)} IP]`
           );
           for (const h of s.access_hops.slice(0, 4)) {
             lines.push(
@@ -280,6 +284,7 @@ export default function IspRepliesSummaryView({ onOpenCaseDossier, onJumpToSearc
       "กลุ่มประเภท IP",
       "เป็น Data Center",
       "ผู้เช่าช่วง / ชื่อผู้ใช้",
+      "บุคคลดำเนินการแทน / ผู้ดูแล",
       "User ID / เลขประจำตัว",
       "เบอร์โทร",
       "อีเมล",
@@ -303,6 +308,7 @@ export default function IspRepliesSummaryView({ onOpenCaseDossier, onJumpToSearc
     const rows: string[] = [headers.map(csvCell).join(",")];
     for (const p of filteredProviders) {
       for (const s of p.sub_lessors) {
+        const repJoined = (s.entity_representatives || []).join(", ");
         if (s.access_hops.length === 0) {
           rows.push(
             [
@@ -310,6 +316,7 @@ export default function IspRepliesSummaryView({ onOpenCaseDossier, onJumpToSearc
               p.category_label,
               p.is_datacenter ? "ใช่" : "ไม่ใช่",
               s.entity_name,
+              repJoined,
               s.entity_user_id,
               s.entity_phone,
               s.entity_email,
@@ -341,6 +348,7 @@ export default function IspRepliesSummaryView({ onOpenCaseDossier, onJumpToSearc
                 p.category_label,
                 p.is_datacenter ? "ใช่" : "ไม่ใช่",
                 s.entity_name,
+                repJoined,
                 s.entity_user_id,
                 s.entity_phone,
                 s.entity_email,
@@ -1005,6 +1013,11 @@ export default function IspRepliesSummaryView({ onOpenCaseDossier, onJumpToSearc
                       </td>
                       <td className="px-3 py-2">
                         <div className="font-semibold text-emerald-200">{h.entity_name}</div>
+                        {h.entity_representatives && h.entity_representatives.length > 0 && (
+                          <div className="text-[10px] text-cyan-200 font-semibold mt-0.5">
+                            ดำเนินการแทน: <span className="text-white">{h.entity_representatives.join(", ")}</span>
+                          </div>
+                        )}
                         <div className="text-[10px] text-slate-300 font-mono">
                           {[h.entity_phone, h.entity_email].filter(Boolean).join(" · ") || "—"}
                         </div>

@@ -69,6 +69,8 @@ export default function CaseDossierView({
   const [subpoenaOpen, setSubpoenaOpen] = useState(false);
 
   const [adminTimelineOnly7d, setAdminTimelineOnly7d] = useState(false);
+  const [adminTimelineSpanDays, setAdminTimelineSpanDays] = useState<14 | 30 | 60>(30);
+  const [adminTimelineAnchorDate, setAdminTimelineAnchorDate] = useState("");
 
   useEffect(() => {
     if (initialCaseId.trim()) {
@@ -861,6 +863,274 @@ export default function CaseDossierView({
                           </button>
                         </div>
                       </div>
+
+                      {/* Visual Centered 7-Day Swimlane Timeline */}
+                      {dossier.reported_dates.length > 0 && (() => {
+                        const parseYmdMs = (ymd: string) => {
+                          const m = String(ymd || "").slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                          if (!m) return NaN;
+                          return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+                        };
+                        const addDaysYmd = (ymd: string, delta: number) => {
+                          const ms = parseYmdMs(ymd);
+                          if (!Number.isFinite(ms)) return "";
+                          return new Date(ms + delta * 86_400_000).toISOString().slice(0, 10);
+                        };
+                        const sortedReported = [...dossier.reported_dates]
+                          .map((d) => d.slice(0, 10))
+                          .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+                          .sort();
+                        const anchor =
+                          adminTimelineAnchorDate && sortedReported.includes(adminTimelineAnchorDate)
+                            ? adminTimelineAnchorDate
+                            : sortedReported[sortedReported.length - 1] || "";
+                        const anchorMs = parseYmdMs(anchor);
+                        const span = adminTimelineSpanDays;
+                        if (!anchor || !Number.isFinite(anchorMs)) return null;
+
+                        const diffOf = (ymd: string) => Math.round((parseYmdMs(ymd) - anchorMs) / 86_400_000);
+                        const pctOf = (diff: number) => ((diff + span) / (2 * span)) * 100;
+                        const winLeftPct = pctOf(-3.5);
+                        const winWidthPct = (7 / (2 * span)) * 100;
+                        const leftEdgeDate = addDaysYmd(anchor, -span);
+                        const rightEdgeDate = addDaysYmd(anchor, span);
+                        const winStartDate = addDaysYmd(anchor, -3);
+                        const winEndDate = addDaysYmd(anchor, 3);
+
+                        return (
+                          <div className="rounded-lg bg-[#05112b] border border-[#1d3a78] p-3 space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                              <div className="flex flex-wrap items-center gap-2 text-blue-200">
+                                <span className="font-bold text-amber-300">
+                                  เส้นไทม์ไลน์ (ตรงกลาง = ช่วงก่อเหตุ 7 วัน: {formatDateDMY(winStartDate)} –{" "}
+                                  {formatDateDMY(winEndDate)})
+                                </span>
+                                {sortedReported.length > 1 && (
+                                  <select
+                                    value={anchor}
+                                    onChange={(e) => setAdminTimelineAnchorDate(e.target.value)}
+                                    className="bg-[#0a1d45] border border-[#244894] rounded px-1.5 py-0.5 text-[10px] font-mono text-white"
+                                    title="เลือกวันรับแจ้งเหตุที่จะวางตรงกลางแกนเวลา"
+                                  >
+                                    {sortedReported.map((d) => (
+                                      <option key={d} value={d}>
+                                        ศูนย์กลาง: {formatDateDMY(d)}
+                                      </option>
+                                    ))}
+                                  </select>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1">
+                                <span className="text-[10px] text-slate-400 mr-1">ซูมช่วงเวลา:</span>
+                                {([14, 30, 60] as const).map((s) => (
+                                  <button
+                                    key={s}
+                                    type="button"
+                                    onClick={() => setAdminTimelineSpanDays(s)}
+                                    className={`px-2 py-0.5 rounded border text-[10px] font-mono font-semibold ${
+                                      adminTimelineSpanDays === s
+                                        ? "bg-[#ffd000] border-[#ffd000] text-[#05112b]"
+                                        : "bg-[#0a1d45] border-[#244894] text-blue-200 hover:border-[#ffd000]"
+                                    }`}
+                                  >
+                                    ±{s} วัน
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+
+                            <div className="overflow-x-auto pb-1">
+                              <div className="min-w-[680px]">
+                                {/* Axis Labels Row */}
+                                <div className="grid grid-cols-[200px_1fr] items-end gap-2 mb-1">
+                                  <div className="text-[10px] text-slate-400 px-1">แอดมินเพจ (เรียงตามความเกี่ยวข้อง)</div>
+                                  <div className="relative h-6 text-[10px] font-mono">
+                                    <span className="absolute left-0 bottom-0 text-slate-400">
+                                      -{span}d ({formatDateDMY(leftEdgeDate)})
+                                    </span>
+                                    <span
+                                      className="absolute bottom-0 -translate-x-1/2 px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-400/60 text-amber-200 font-bold whitespace-nowrap"
+                                      style={{ left: "50%" }}
+                                    >
+                                      ช่วง 7 วัน · วันรับแจ้ง {formatDateDMY(anchor)}
+                                    </span>
+                                    <span className="absolute right-0 bottom-0 text-slate-400">
+                                      +{span}d ({formatDateDMY(rightEdgeDate)})
+                                    </span>
+                                  </div>
+                                </div>
+
+                                {/* Swimlane Rows with Centered 7-Day Band */}
+                                <div className="relative rounded-md border border-[#163066] bg-[#071638]/80 divide-y divide-[#163066]/70">
+                                  {/* Background band & Day-0 line aligned to right track column */}
+                                  <div className="pointer-events-none absolute inset-y-0 left-[208px] right-0 overflow-hidden">
+                                    <div
+                                      className="absolute inset-y-0 bg-amber-500/12 border-x border-amber-400/50"
+                                      style={{ left: `${winLeftPct}%`, width: `${winWidthPct}%` }}
+                                    />
+                                    <div
+                                      className="absolute inset-y-0 border-l-2 border-dashed border-rose-400/80"
+                                      style={{ left: "50%" }}
+                                    />
+                                  </div>
+
+                                  {dossier.admins.map((ad) => {
+                                    const inExact = ad.exact_day_events > 0;
+                                    const in7d = ad.window_7d_events > 0;
+                                    const diffs = ad.daily_timeline
+                                      .map((d) => ({ ...d, diff: diffOf(d.date) }))
+                                      .filter((d) => Number.isFinite(d.diff));
+                                    const minDiff = diffs.length ? Math.min(...diffs.map((d) => d.diff)) : 0;
+                                    const maxDiff = diffs.length ? Math.max(...diffs.map((d) => d.diff)) : 0;
+                                    const clampedMin = Math.max(-span, minDiff);
+                                    const clampedMax = Math.min(span, maxDiff);
+                                    const lineVisible = diffs.length > 0 && maxDiff >= -span && minDiff <= span;
+                                    const lineLeftPct = pctOf(clampedMin);
+                                    const lineRightPct = pctOf(clampedMax);
+                                    const lineColor = inExact
+                                      ? "bg-rose-400/80"
+                                      : in7d
+                                      ? "bg-amber-400/80"
+                                      : "bg-sky-500/45";
+                                    const visibleDots = diffs.filter((d) => d.diff >= -span && d.diff <= span);
+
+                                    return (
+                                      <div
+                                        key={ad.admin_key}
+                                        className="relative grid grid-cols-[200px_1fr] items-center gap-2 py-2.5 pr-0 hover:bg-[#0d2252]/40 transition-colors"
+                                      >
+                                        <div className="px-2 min-w-0 flex items-center gap-1.5">
+                                          <span
+                                            className={`w-2 h-2 rounded-full shrink-0 ${
+                                              inExact
+                                                ? "bg-rose-400"
+                                                : in7d
+                                                ? "bg-amber-400"
+                                                : "bg-slate-500"
+                                            }`}
+                                          />
+                                          <span
+                                            className={`text-[11px] truncate font-semibold ${
+                                              inExact
+                                                ? "text-rose-100"
+                                                : in7d
+                                                ? "text-amber-100"
+                                                : "text-slate-300"
+                                            }`}
+                                            title={`${ad.display_name} (รวม ${fmt(ad.event_count)} IP · ช่วง 7 วัน ${fmt(
+                                              ad.window_7d_events
+                                            )} IP · วันรับแจ้ง ${fmt(ad.exact_day_events)} IP)`}
+                                          >
+                                            {ad.display_name}
+                                          </span>
+                                        </div>
+
+                                        <div className="relative h-5">
+                                          {/* Baseline guide */}
+                                          <div className="absolute left-0 right-0 top-1/2 -translate-y-1/2 h-px bg-[#1d3a78]/60" />
+
+                                          {/* Connecting bar spanning first seen -> last seen */}
+                                          {lineVisible && (
+                                            <div
+                                              className={`absolute top-1/2 -translate-y-1/2 h-1 rounded-full ${lineColor}`}
+                                              style={{
+                                                left: `${lineLeftPct}%`,
+                                                width: `${Math.max(0.6, lineRightPct - lineLeftPct)}%`,
+                                              }}
+                                              title={`ช่วงใช้งาน: ${formatDateDMY(
+                                                ad.first_seen.slice(0, 10)
+                                              )} – ${formatDateDMY(ad.last_seen.slice(0, 10))}`}
+                                            />
+                                          )}
+
+                                          {/* Overflow hints when active outside zoomed span */}
+                                          {minDiff < -span && (
+                                            <span
+                                              className="absolute left-0.5 top-1/2 -translate-y-1/2 text-[9px] text-sky-300 font-bold"
+                                              title={`มีประวัติใช้งานก่อนหน้า ${formatDateDMY(
+                                                ad.first_seen.slice(0, 10)
+                                              )}`}
+                                            >
+                                              ◀
+                                            </span>
+                                          )}
+                                          {maxDiff > span && (
+                                            <span
+                                              className="absolute right-0.5 top-1/2 -translate-y-1/2 text-[9px] text-sky-300 font-bold"
+                                              title={`มีประวัติใช้งานหลังจาก ${formatDateDMY(
+                                                ad.last_seen.slice(0, 10)
+                                              )}`}
+                                            >
+                                              ▶
+                                            </span>
+                                          )}
+
+                                          {/* Dots for each active day */}
+                                          {visibleDots.map((d) => {
+                                            const dotPct = pctOf(d.diff);
+                                            const dotCls =
+                                              d.highlight === "reported_day"
+                                                ? "w-3 h-3 bg-rose-400 border-2 border-white shadow-[0_0_8px_rgba(251,113,133,0.9)] z-20"
+                                                : d.highlight === "window_7d"
+                                                ? "w-2.5 h-2.5 bg-amber-400 border border-[#05112b] shadow-[0_0_6px_rgba(251,191,36,0.7)] z-10"
+                                                : "w-2 h-2 bg-sky-400/80 border border-[#05112b]";
+                                            const statusTxt =
+                                              d.highlight === "reported_day"
+                                                ? "ตรงวันรับแจ้ง"
+                                                : d.highlight === "window_7d"
+                                                ? "ช่วงก่อเหตุ ±3 วัน"
+                                                : "นอกช่วง 7 วัน";
+                                            return (
+                                              <span
+                                                key={d.date}
+                                                className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full cursor-pointer transition-transform hover:scale-125 ${dotCls}`}
+                                                style={{ left: `${dotPct}%` }}
+                                                title={`${ad.display_name}\n${formatDateDMY(d.date)} (${statusTxt})\n${fmt(
+                                                  d.event_count
+                                                )} รายการ · ${fmt(d.unique_ip_count)} IP ไม่ซ้ำ`}
+                                              />
+                                            );
+                                          })}
+
+                                          {!lineVisible && diffs.length > 0 && (
+                                            <span className="absolute inset-y-0 left-2 flex items-center text-[10px] text-slate-400 italic">
+                                              อยู่นอกช่วง ±{span} วัน ({formatDateDMY(ad.first_seen.slice(0, 10))} –{" "}
+                                              {formatDateDMY(ad.last_seen.slice(0, 10))})
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+
+                                {/* Legend */}
+                                <div className="flex flex-wrap items-center gap-3 mt-2 text-[10px] text-slate-300 px-1">
+                                  <span className="inline-flex items-center gap-1">
+                                    <span className="w-2.5 h-2.5 rounded-full bg-rose-400 border border-white inline-block" />
+                                    ตรงวันรับแจ้ง (Day 0)
+                                  </span>
+                                  <span className="inline-flex items-center gap-1">
+                                    <span className="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block" />
+                                    ช่วงก่อเหตุ 7 วัน (±3 วัน)
+                                  </span>
+                                  <span className="inline-flex items-center gap-1">
+                                    <span className="w-2 h-2 rounded-full bg-sky-400/80 inline-block" />
+                                    วันใช้งานอื่น
+                                  </span>
+                                  <span className="inline-flex items-center gap-1">
+                                    <span className="w-4 h-1 rounded-full bg-amber-400/80 inline-block" />
+                                    เส้นเชื่อมช่วงวันแรก–ล่าสุดของแอดมิน
+                                  </span>
+                                  <span className="text-slate-400 ml-auto">
+                                    * ชี้เมาส์บนจุดเพื่อดูวันที่และจำนวน IP ได้ทันที
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })()}
 
                       <div className="overflow-x-auto rounded-lg border border-[#1d3a78]">
                         <table className="w-full text-xs text-left border-collapse">

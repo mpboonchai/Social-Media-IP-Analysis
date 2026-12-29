@@ -23,6 +23,7 @@ interface LetterEmail {
   cc: string;
   subject: string;
   body: string;
+  body_html?: string;
   language: "TH" | "EN";
 }
 
@@ -417,6 +418,25 @@ export default function SubpoenaBatchModal({
       setCopiedId(id);
       setTimeout(() => setCopiedId((prev) => (prev === id ? "" : prev)), 2000);
     });
+  }
+
+  async function copyRichEmail(id: string, plainText: string, html?: string) {
+    if (html && typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+      try {
+        await navigator.clipboard.write([
+          new ClipboardItem({
+            "text/html": new Blob([html], { type: "text/html" }),
+            "text/plain": new Blob([plainText], { type: "text/plain" }),
+          }),
+        ]);
+        setCopiedId(id);
+        setTimeout(() => setCopiedId((prev) => (prev === id ? "" : prev)), 2000);
+        return;
+      } catch {
+        // Fallback to plain text if browser blocks ClipboardItem
+      }
+    }
+    copyText(id, plainText);
   }
 
   function copyRegisterTsv() {
@@ -1091,7 +1111,7 @@ export default function SubpoenaBatchModal({
                             </button>
                             <button
                               type="button"
-                              onClick={() => copyText(`body-${idx}`, lt.email.body)}
+                              onClick={() => copyRichEmail(`body-${idx}`, lt.email.body, lt.email.body_html)}
                               className="px-2 py-1 rounded bg-emerald-700 hover:bg-emerald-600 text-white font-semibold flex items-center gap-1"
                             >
                               {copiedId === `body-${idx}` ? (
@@ -1099,7 +1119,7 @@ export default function SubpoenaBatchModal({
                               ) : (
                                 <Copy className="w-3 h-3" />
                               )}
-                              คัดลอกเนื้อความ
+                              {lt.email.body_html ? "คัดลอกเนื้อความ (พร้อมสี/ฟอนต์)" : "คัดลอกเนื้อความ"}
                             </button>
                           </div>
                         </div>
@@ -1120,9 +1140,16 @@ export default function SubpoenaBatchModal({
                           <span className="text-blue-400">เรื่อง: </span>
                           <span className="text-white font-semibold">{lt.email.subject}</span>
                         </div>
-                        <pre className="text-[11px] text-slate-200 bg-[#030b1c] rounded p-2 max-h-40 overflow-y-auto whitespace-pre-wrap font-sans leading-relaxed border border-[#163066]">
-                          {lt.email.body}
-                        </pre>
+                        {lt.email.body_html ? (
+                          <div
+                            className="bg-white text-[#111111] rounded p-3 max-h-64 overflow-y-auto border border-[#cbd5e1] shadow-inner"
+                            dangerouslySetInnerHTML={{ __html: lt.email.body_html }}
+                          />
+                        ) : (
+                          <pre className="text-[11px] text-slate-200 bg-[#030b1c] rounded p-2 max-h-40 overflow-y-auto whitespace-pre-wrap font-sans leading-relaxed border border-[#163066]">
+                            {lt.email.body}
+                          </pre>
+                        )}
                       </div>
                     )}
                   </div>

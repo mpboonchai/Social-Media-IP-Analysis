@@ -284,7 +284,30 @@ export interface RenderedEmailDraft {
   cc: string;
   subject: string;
   body: string;
+  body_html?: string;
   language: "TH" | "EN";
+}
+
+function escapeHtml(raw: string): string {
+  return String(raw || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function formatEventLinesAis(events: SubpoenaEventItem[]): string[] {
+  const sorted = [...events].sort((a, b) =>
+    String(a.local_time || "").localeCompare(String(b.local_time || ""))
+  );
+  return sorted.map((e) => {
+    const m = String(e.local_time || "").match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}:\d{2}:\d{2})/);
+    const dateStr = m ? `${m[3]}/${m[2]}/${m[1]}` : e.local_time || "-";
+    const timeStr = m ? `${m[4]} น.` : "";
+    const portStr = e.port ? ` port ${e.port}` : "";
+    return `IP Address ต้นทาง ${e.ip}${portStr} วันที่ ${dateStr} เวลา ${timeStr}`;
+  });
 }
 
 export function renderEmailDraft(opts: {
@@ -308,6 +331,78 @@ export function renderEmailDraft(opts: {
   const dueThai = formatThaiDateLong(opts.due_date);
   const issueThai = formatThaiDateLong(opts.issue_date);
   const ipList = lang === "EN" ? formatEventLinesEn(opts.events) : formatEventLinesThai(opts.events);
+
+  const isAis =
+    c?.provider_code === "ISP002" ||
+    /\b(ais|awn|advanced\s+wireless|advanced\s+info)\b/i.test(
+      `${c?.provider_name || ""} ${opts.fallbackName || ""}`
+    );
+
+  if (isAis) {
+    const aisLines = formatEventLinesAis(opts.events);
+    const aisIpPlain = aisLines.join("\n");
+    const aisIpHtml = aisLines
+      .map(
+        (line) =>
+          `<div style="color:#cc0000;font-weight:bold;font-size:14px;margin:2px 0;">${escapeHtml(line)}</div>`
+      )
+      .join("");
+    const destText = `ปลายทาง บริการ ${platformLabel} ได้แก่ ${opts.destination}`;
+
+    const greeting =
+      "เรียน ผู้จัดการฝ่ายป้องกันและปราบปรามการทุจริต บริษัท แอดวานซ์ ไวร์เลส เน็ทเวิร์ค จำกัด และ บริษัท แอดวานซ์ อินโฟร์ เซอร์วิส ที่เคารพครับ";
+    const intro =
+      `ด้วย เจ้าหน้าที่ตำรวจ กองกำกับการ 2 กองบังคับการปราบปรามการกระทำความผิดเกี่ยวกับอาชญากรรมทางเทคโนโลยี (กก.2 บก.ปอท.) ฝ่ายแพลตฟอร์ม ด้านต่อต้านการฉ้อโกงออนไลน์ (ANTI CYBER SCAM CENTER) ศูนย์ปราบปรามอาชญากรรมทางเทคโนโลยีสารสนเทศ สำนักงานตำรวจแห่งชาติ (ศปอส.ตร.) ตามหมายที่ ${opts.letter_no} ลงวันที่ ${issueThai}`;
+    const orderLine = "ได้รับคำสั่งจากผู้บังคับบัญชาให้ดำเนินการสืบสวนกรณี";
+    const bulletLine =
+      "- ได้รับแจ้งเกี่ยวกับการกระทำความผิดอาชญากรรมทางเทคโนโลยี กรณีคนร้ายหลอกลวงขายสินค้าทางออนไลน์";
+    const transitionLine =
+      "จากการสืบสวนคนร้ายได้ใช้ไอพีแอดเดรส ซึ่งเป็นหมายเลขที่เกี่ยวข้องกับท่านจึงขอความอนุเคราะห์จากท่านเพื่อขอตรวจสอบผู้ใช้งานหมายเลขไอพีดังกล่าว จึงขอความอนุเคราะห์จากท่านเพื่อขอตรวจสอบข้อมูลตามรายละเอียด ดังต่อไปนี้";
+
+    const bodyPlain =
+      `${greeting}\n\n` +
+      `    ${intro}\n\n` +
+      `    ${orderLine}\n\n` +
+      `    ${bulletLine}\n\n` +
+      `    ${transitionLine}\n\n` +
+      `${aisIpPlain}\n\n` +
+      `${destText}\n\n` +
+      `ด้วยความเคารพอย่างสูง\n` +
+      `พ.ต.อ.นิธิ ตรีสุวรรณ\n` +
+      `ผกก.2 บก.ปอท.\n\n` +
+      `ผู้ประสานงาน:\n${opts.contact_name}\n${opts.contact_position}\nโทร. ${opts.contact_phone}\nอีเมล: ${opts.contact_email}`;
+
+    const bodyHtml =
+      `<div style="font-family:'Sarabun',Arial,'Noto Sans Thai',sans-serif;font-size:14px;color:#111111;line-height:1.65;">` +
+      `<p style="margin:0 0 12px 0;">${escapeHtml(greeting)}</p>` +
+      `<p style="margin:0 0 10px 0;text-indent:28px;">${escapeHtml(intro)}</p>` +
+      `<p style="margin:0 0 10px 0;text-indent:28px;">${escapeHtml(orderLine)}</p>` +
+      `<p style="margin:0 0 12px 0;padding-left:20px;color:#0b57d0;font-weight:bold;font-size:15px;">${escapeHtml(bulletLine)}</p>` +
+      `<p style="margin:0 0 18px 0;text-indent:28px;">${escapeHtml(transitionLine)}</p>` +
+      `<div style="margin:0 0 16px 0;">${aisIpHtml}</div>` +
+      `<p style="margin:0 0 24px 0;color:#cc0000;font-weight:bold;font-size:14px;">${escapeHtml(destText)}</p>` +
+      `<div style="margin:18px 0 22px 0;padding-left:60px;">` +
+      `<div style="margin-bottom:4px;">ด้วยความเคารพอย่างสูง</div>` +
+      `<div style="color:#0b57d0;font-weight:bold;font-size:16px;">พ.ต.อ.นิธิ ตรีสุวรรณ</div>` +
+      `<div style="font-weight:bold;">ผกก.2 บก.ปอท.</div>` +
+      `</div>` +
+      `<div style="border-top:1px solid #cbd5e1;padding-top:10px;font-size:13px;color:#334155;">` +
+      `<div>${escapeHtml(opts.contact_name)}</div>` +
+      `<div>${escapeHtml(opts.contact_position)}</div>` +
+      `<div>โทร. ${escapeHtml(opts.contact_phone)}</div>` +
+      `<div>อีเมล: ${escapeHtml(opts.contact_email)}</div>` +
+      `</div>` +
+      `</div>`;
+
+    return {
+      to: "saranpre@ais.co.th, fc-lfs@ais.co.th",
+      cc: c?.email_cc || "",
+      subject: `ขอความอนุเคราะห์ข้อมูลคดี กรณีคนร้ายหลอกลวงขายสินค้าทางออนไลน์ (${opts.letter_no})`,
+      body: bodyPlain,
+      body_html: bodyHtml,
+      language: "TH",
+    };
+  }
 
   const isNt =
     c?.provider_code === "ISP005" ||

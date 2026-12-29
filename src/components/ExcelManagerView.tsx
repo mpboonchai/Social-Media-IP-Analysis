@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Save, Copy, CheckSquare, ArrowUpDown, RotateCcw, Download, FileSpreadsheet, Upload, FileText } from "lucide-react";
 import ColumnFilterPopover from "./ColumnFilterPopover";
 import SubpoenaBatchModal from "./SubpoenaBatchModal";
@@ -314,31 +314,373 @@ export default function ExcelManagerView({
     });
   }
 
-  function renderSuggestInput(
+  type CellRange = { startRow: number; startCol: number; endRow: number; endCol: number };
+  const [cellRange, setCellRange] = useState<CellRange | null>(null);
+  const [isDraggingSelect, setIsDraggingSelect] = useState(false);
+  const [isDraggingFill, setIsDraggingFill] = useState(false);
+  const [fillEndRow, setFillEndRow] = useState<number | null>(null);
+
+  const normRange = useMemo(() => {
+    if (!cellRange) return null;
+    const r1 = Math.min(cellRange.startRow, cellRange.endRow);
+    const r2 = Math.max(cellRange.startRow, cellRange.endRow);
+    const c1 = Math.min(cellRange.startCol, cellRange.endCol);
+    const c2 = Math.max(cellRange.startCol, cellRange.endCol);
+    return { r1, r2, c1, c2, rows: r2 - r1 + 1, cols: c2 - c1 + 1, count: (r2 - r1 + 1) * (c2 - c1 + 1) };
+  }, [cellRange]);
+
+  const isMultiSelected = Boolean(normRange && normRange.count > 1);
+
+  const getCellValue = useCallback(
+    (row: ExcelEventRow, field: AutocompleteField): string => {
+      const d = drafts[row.record_key];
+      if (d) return d[field];
+      return String(row[field] || "");
+    },
+    [drafts]
+  );
+
+  const commitFillDrag = useCallback(() => {
+    if (!normRange || fillEndRow === null) return;
+    const { r1, r2, c1, c2 } = normRange;
+    if (fillEndRow >= r1 && fillEndRow <= r2) return;
+    const targetStart = fillEndRow > r2 ? r2 + 1 : fillEndRow;
+    const targetEnd = fillEndRow > r2 ? fillEndRow : r1 - 1;
+    const srcHeight = r2 - r1 + 1;
+
+    setDrafts((prev) => {
+      const next = { ...prev };
+      for (let tr = targetStart; tr <= targetEnd; tr++) {
+        const destRow = records[tr];
+        if (!destRow) continue;
+        const srcOffset =
+          fillEndRow > r2
+            ? (tr - targetStart) % srcHeight
+            : (srcHeight - 1 - ((targetEnd - tr) % srcHeight) + srcHeight) % srcHeight;
+        const srcRow = records[r1 + srcOffset];
+        if (!srcRow) continue;
+        const existingDest: RowDraft = next[destRow.record_key] || {
+          unavailable: Boolean(destRow.unavailable),
+          requested: Boolean(destRow.requested),
+          replied: Boolean(destRow.replied),
+          received: Boolean(destRow.received),
+          no_ip_request_needed: Boolean(destRow.no_ip_request_needed),
+          letter_number: destRow.letter_number || "",
+          result: destRow.result || "",
+          entity_user_id: destRow.entity_user_id || "",
+          entity_name: destRow.entity_name || "",
+          entity_country: destRow.entity_country || "",
+          entity_address: destRow.entity_address || "",
+          entity_email: destRow.entity_email || "",
+          entity_phone: destRow.entity_phone || "",
+          entity_payment: destRow.entity_payment || "",
+          entity_account_no: destRow.entity_account_no || "",
+          access_service: destRow.access_service || "",
+          access_datetime_local: destRow.access_datetime_local || "",
+          access_ip: destRow.access_ip || "",
+          access_remote_port: destRow.access_remote_port || "",
+          access_ip_country: destRow.access_ip_country || "",
+          access_network: destRow.access_network || "",
+          access_isp: destRow.access_isp || "",
+        };
+        const updated: RowDraft = { ...existingDest };
+        for (let cc = c1; cc <= c2; cc++) {
+          const field = AUTOCOMPLETE_FIELDS[cc];
+          const srcDraft = prev[srcRow.record_key];
+          updated[field] = srcDraft ? srcDraft[field] : String(srcRow[field] || "");
+        }
+        next[destRow.record_key] = updated;
+      }
+      return next;
+    });
+
+    const newR1 = Math.min(r1, targetStart);
+    const newR2 = Math.max(r2, targetEnd);
+    setCellRange({ startRow: newR1, startCol: c1, endRow: newR2, endCol: c2 });
+    const filledRows = targetEnd - targetStart + 1;
+    setStatusMsg(`เติมข้อมูลอัตโนมัติ (Fill Handle) ลงเพิ่ม ${filledRows} แถว × ${c2 - c1 + 1} คอลัมน์ — กด "บันทึกทั้งหมด" เพื่อเซฟ`);
+  }, [normRange, fillEndRow, records]);
+
+  useEffect(() => {
+    if (!isDraggingSelect && !isDraggingFill) return;
+    const onUp = () => {
+      if (isDraggingFill) {
+        commitFillDrag();
+      }
+      setIsDraggingSelect(false);
+      setIsDraggingFill(false);
+      setFillEndRow(null);
+    };
+    window.addEventListener("mouseup", onUp);
+    return () => window.removeEventListener("mouseup", onUp);
+  }, [isDraggingSelect, isDraggingFill, commitFillDrag]);
+
+  const copySelectedRange = useCallback(() => {
+    if (!normRange) return;
+    const lines: string[] = [];
+    for (let rr = normRange.r1; rr <= normRange.r2; rr++) {
+      const row = records[rr];
+      if (!row) continue;
+      const cols: string[] = [];
+      for (let cc = normRange.c1; cc <= normRange.c2; cc++) {
+        const field = AUTOCOMPLETE_FIELDS[cc];
+        cols.push(getCellValue(row, field).replace(/[\t\r\n]+/g, " "));
+      }
+      lines.push(cols.join("\t"));
+    }
+    navigator.clipboard.writeText(lines.join("\n"));
+    setStatusMsg(
+      `คัดลอก ${normRange.rows} แถว × ${normRange.cols} คอลัมน์ แล้ว — กด Ctrl+V วางลงตารางนี้หรือ Excel / Google Sheet ได้ทันที!`
+    );
+  }, [normRange, records, getCellValue]);
+
+  const clearSelectedRange = useCallback(() => {
+    if (!normRange || !isAdmin) return;
+    setDrafts((prev) => {
+      const next = { ...prev };
+      for (let rr = normRange.r1; rr <= normRange.r2; rr++) {
+        const row = records[rr];
+        if (!row) continue;
+        const cur: RowDraft = next[row.record_key] || {
+          unavailable: Boolean(row.unavailable),
+          requested: Boolean(row.requested),
+          replied: Boolean(row.replied),
+          received: Boolean(row.received),
+          no_ip_request_needed: Boolean(row.no_ip_request_needed),
+          letter_number: row.letter_number || "",
+          result: row.result || "",
+          entity_user_id: row.entity_user_id || "",
+          entity_name: row.entity_name || "",
+          entity_country: row.entity_country || "",
+          entity_address: row.entity_address || "",
+          entity_email: row.entity_email || "",
+          entity_phone: row.entity_phone || "",
+          entity_payment: row.entity_payment || "",
+          entity_account_no: row.entity_account_no || "",
+          access_service: row.access_service || "",
+          access_datetime_local: row.access_datetime_local || "",
+          access_ip: row.access_ip || "",
+          access_remote_port: row.access_remote_port || "",
+          access_ip_country: row.access_ip_country || "",
+          access_network: row.access_network || "",
+          access_isp: row.access_isp || "",
+        };
+        const updated: RowDraft = { ...cur };
+        for (let cc = normRange.c1; cc <= normRange.c2; cc++) {
+          updated[AUTOCOMPLETE_FIELDS[cc]] = "";
+        }
+        next[row.record_key] = updated;
+      }
+      return next;
+    });
+    setStatusMsg(`ล้างค่า ${normRange.rows} แถว × ${normRange.cols} คอลัมน์ แล้ว — กด "บันทึกทั้งหมด" เพื่อเซฟ`);
+  }, [normRange, isAdmin, records]);
+
+  function pasteTsvAt(rawText: string, anchorRow: number, anchorCol: number) {
+    if (!isAdmin || !rawText) return;
+    const rawRows = rawText.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+    if (rawRows.length > 1 && rawRows[rawRows.length - 1] === "") {
+      rawRows.pop();
+    }
+    const matrix = rawRows.map((line) => line.split("\t"));
+    if (!matrix.length) return;
+
+    const isSingleVal = matrix.length === 1 && matrix[0].length === 1;
+    const useFillRange = Boolean(isSingleVal && normRange && normRange.count > 1);
+    const startR = useFillRange && normRange ? normRange.r1 : anchorRow;
+    const startC = useFillRange && normRange ? normRange.c1 : anchorCol;
+    const endR = useFillRange && normRange ? normRange.r2 : Math.min(records.length - 1, anchorRow + matrix.length - 1);
+    const maxCols = matrix.reduce((m, r) => Math.max(m, r.length), 0);
+    const endC = useFillRange && normRange ? normRange.c2 : Math.min(AUTOCOMPLETE_FIELDS.length - 1, anchorCol + maxCols - 1);
+
+    let touchedCells = 0;
+    setDrafts((prev) => {
+      const next = { ...prev };
+      for (let rr = startR; rr <= endR; rr++) {
+        const row = records[rr];
+        if (!row) continue;
+        const cur: RowDraft = next[row.record_key] || {
+          unavailable: Boolean(row.unavailable),
+          requested: Boolean(row.requested),
+          replied: Boolean(row.replied),
+          received: Boolean(row.received),
+          no_ip_request_needed: Boolean(row.no_ip_request_needed),
+          letter_number: row.letter_number || "",
+          result: row.result || "",
+          entity_user_id: row.entity_user_id || "",
+          entity_name: row.entity_name || "",
+          entity_country: row.entity_country || "",
+          entity_address: row.entity_address || "",
+          entity_email: row.entity_email || "",
+          entity_phone: row.entity_phone || "",
+          entity_payment: row.entity_payment || "",
+          entity_account_no: row.entity_account_no || "",
+          access_service: row.access_service || "",
+          access_datetime_local: row.access_datetime_local || "",
+          access_ip: row.access_ip || "",
+          access_remote_port: row.access_remote_port || "",
+          access_ip_country: row.access_ip_country || "",
+          access_network: row.access_network || "",
+          access_isp: row.access_isp || "",
+        };
+        const updated: RowDraft = { ...cur };
+        const srcRowVals = useFillRange ? matrix[0] : matrix[rr - startR] || [];
+        for (let cc = startC; cc <= endC; cc++) {
+          const val = useFillRange ? matrix[0][0] : srcRowVals[cc - startC];
+          if (val !== undefined) {
+            updated[AUTOCOMPLETE_FIELDS[cc]] = val;
+            touchedCells += 1;
+          }
+        }
+        next[row.record_key] = updated;
+      }
+      return next;
+    });
+
+    setCellRange({ startRow: startR, startCol: startC, endRow: endR, endCol: endC });
+    setActiveSuggest(null);
+    setStatusMsg(
+      `วางข้อมูลสำเร็จ ${endR - startR + 1} แถว × ${endC - startC + 1} คอลัมน์ (${touchedCells} ช่อง) — กด "บันทึกทั้งหมด" เพื่อบันทึกลงฐานข้อมูล`
+    );
+  }
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!isMultiSelected) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") {
+        const activeEl = document.activeElement as HTMLInputElement | null;
+        if (activeEl?.tagName === "INPUT" && activeEl.selectionStart !== activeEl.selectionEnd) {
+          return;
+        }
+        e.preventDefault();
+        copySelectedRange();
+      } else if (e.key === "Delete" || e.key === "Backspace") {
+        const activeEl = document.activeElement as HTMLInputElement | null;
+        if (activeEl?.tagName === "INPUT") {
+          // Only clear range when user isn't editing a single character inside an input
+          if (activeEl.selectionStart === activeEl.selectionEnd && normRange && normRange.count > 1) {
+            e.preventDefault();
+            clearSelectedRange();
+          }
+          return;
+        }
+        e.preventDefault();
+        clearSelectedRange();
+      } else if (e.key === "Escape") {
+        setCellRange(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isMultiSelected, normRange, copySelectedRange, clearSelectedRange]);
+
+  function renderEditableCell(
     row: ExcelEventRow,
+    rowIdx: number,
     field: AutocompleteField,
     value: string,
     placeholder: string,
-    className: string
+    inputClassName: string,
+    tdClassName: string
   ) {
+    const colIdx = AUTOCOMPLETE_FIELDS.indexOf(field);
+    const inSel = Boolean(
+      normRange &&
+        rowIdx >= normRange.r1 &&
+        rowIdx <= normRange.r2 &&
+        colIdx >= normRange.c1 &&
+        colIdx <= normRange.c2
+    );
+    const inFill = Boolean(
+      isDraggingFill &&
+        normRange &&
+        fillEndRow !== null &&
+        colIdx >= normRange.c1 &&
+        colIdx <= normRange.c2 &&
+        ((fillEndRow > normRange.r2 && rowIdx > normRange.r2 && rowIdx <= fillEndRow) ||
+          (fillEndRow < normRange.r1 && rowIdx < normRange.r1 && rowIdx >= fillEndRow))
+    );
+    const isBottomRight = Boolean(
+      isAdmin && normRange && rowIdx === normRange.r2 && colIdx === normRange.c2
+    );
+
+    const selCls = inFill
+      ? "bg-emerald-500/15 ring-1 ring-inset ring-emerald-400"
+      : inSel
+      ? isMultiSelected
+        ? "bg-[#ffd000]/15 ring-1 ring-inset ring-[#ffd000]/80"
+        : "ring-1 ring-inset ring-[#ffd000]/70"
+      : "";
+
     return (
-      <input
-        type="text"
-        autoComplete="off"
-        disabled={!isAdmin}
-        value={value}
-        onChange={(e) => {
-          const val = e.target.value;
-          updateCell(row, field, val);
-          openSuggestForInput(row, field, e.currentTarget, val);
+      <td
+        className={`relative ${tdClassName} ${selCls} select-none`}
+        onMouseEnter={() => {
+          if (isDraggingFill) {
+            setFillEndRow(rowIdx);
+          } else if (isDraggingSelect) {
+            setCellRange((prev) => (prev ? { ...prev, endRow: rowIdx, endCol: colIdx } : null));
+          }
         }}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") setActiveSuggest(null);
-        }}
-        onBlur={() => setActiveSuggest(null)}
-        placeholder={placeholder}
-        className={className}
-      />
+      >
+        <input
+          type="text"
+          autoComplete="off"
+          disabled={!isAdmin}
+          value={value}
+          onMouseDown={(e) => {
+            if (e.button !== 0) return;
+            if (e.shiftKey && cellRange) {
+              e.preventDefault();
+              setCellRange({ ...cellRange, endRow: rowIdx, endCol: colIdx });
+              return;
+            }
+            setCellRange({ startRow: rowIdx, startCol: colIdx, endRow: rowIdx, endCol: colIdx });
+            setIsDraggingSelect(true);
+          }}
+          onMouseEnter={() => {
+            if (isDraggingFill) {
+              setFillEndRow(rowIdx);
+            } else if (isDraggingSelect) {
+              setCellRange((prev) => (prev ? { ...prev, endRow: rowIdx, endCol: colIdx } : null));
+            }
+          }}
+          onChange={(e) => {
+            const val = e.target.value;
+            updateCell(row, field, val);
+            openSuggestForInput(row, field, e.currentTarget, val);
+          }}
+          onPaste={(e) => {
+            if (!isAdmin) return;
+            const clip = e.clipboardData?.getData("text/plain") ?? "";
+            const isMatrix = clip.includes("\t") || clip.includes("\n");
+            if (isMatrix || (normRange && normRange.count > 1)) {
+              e.preventDefault();
+              const anchorR = normRange ? normRange.r1 : rowIdx;
+              const anchorC = normRange ? normRange.c1 : colIdx;
+              pasteTsvAt(clip, anchorR, anchorC);
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setActiveSuggest(null);
+          }}
+          onBlur={() => setActiveSuggest(null)}
+          placeholder={placeholder}
+          className={inputClassName}
+        />
+        {isBottomRight && (
+          <div
+            onMouseDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setIsDraggingFill(true);
+              setFillEndRow(rowIdx);
+            }}
+            title="ลากลงหรือขึ้นเพื่อคัดลอกเติมค่าลงแถวอื่นอัตโนมัติ (เหมือน Excel)"
+            className="absolute -bottom-[3px] -right-[3px] w-2.5 h-2.5 bg-[#ffd000] border border-[#05112b] cursor-crosshair z-20 rounded-[1px] hover:scale-125 transition-transform"
+          />
+        )}
+      </td>
     );
   }
 
@@ -532,6 +874,32 @@ export default function ExcelManagerView({
           <span className="px-2.5 py-1 rounded-lg bg-[#ffd000]/15 border border-[#ffd000]/50 text-[#ffd000] font-bold">
             โหมดตาราง Excel (ครบทุกคอลัมน์ + กรองทุกคอลัมน์)
           </span>
+          {normRange && normRange.count > 1 && (
+            <span className="px-2.5 py-1 rounded-lg bg-sky-950/80 border border-sky-400/60 text-sky-200 font-semibold flex items-center gap-2">
+              <span>
+                เลือกอยู่ <strong className="font-mono text-[#ffd000]">{normRange.rows}×{normRange.cols}</strong> ช่อง
+              </span>
+              <button
+                type="button"
+                onClick={copySelectedRange}
+                className="px-1.5 py-0.5 rounded bg-sky-700 hover:bg-sky-600 text-white text-[10px] font-bold"
+              >
+                Ctrl+C
+              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={clearSelectedRange}
+                  className="px-1.5 py-0.5 rounded bg-rose-700/80 hover:bg-rose-600 text-white text-[10px] font-bold"
+                >
+                  ล้างค่า
+                </button>
+              )}
+              <span className="hidden xl:inline text-[10px] text-sky-300/80">
+                (Ctrl+V วางหลายช่อง · ลากมุมขวาล่าง ■ เพื่อเติมลง)
+              </span>
+            </span>
+          )}
           {isAdmin && (totalFilteredCount ?? records.length) > 0 && (
             <button
               type="button"
@@ -987,59 +1355,25 @@ export default function ExcelManagerView({
                       </td>
                     ))}
 
-                    <td className="px-1.5 py-1 border-r border-[#163066]">
-                      {renderSuggestInput(row, "letter_number", d.letter_number, "ตช 0026...", "w-full bg-[#05112b] border border-transparent focus:border-[#ffd000] rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60")}
-                    </td>
-                    <td className="px-1.5 py-1 border-r border-[#163066]">
-                      {renderSuggestInput(row, "result", d.result, "หมายเหตุ...", "w-full bg-[#05112b] border border-transparent focus:border-[#ffd000] rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60")}
-                    </td>
+                    {renderEditableCell(row, idx, "letter_number", d.letter_number, "ตช 0026...", "w-full bg-[#05112b] border border-transparent focus:border-[#ffd000] rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60", "px-1.5 py-1 border-r border-[#163066]")}
+                    {renderEditableCell(row, idx, "result", d.result, "หมายเหตุ...", "w-full bg-[#05112b] border border-transparent focus:border-[#ffd000] rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60", "px-1.5 py-1 border-r border-[#163066]")}
                     {/* ข้อมูลตัวตนผู้จดทะเบียนที่ได้รับตอบกลับ (Entity) */}
-                    <td className="px-1.5 py-1 border-r border-[#163066]">
-                      {renderSuggestInput(row, "entity_user_id", d.entity_user_id, "User ID / เลขบัตร...", "w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60")}
-                    </td>
-                    <td className="px-1.5 py-1 border-r border-[#163066]">
-                      {renderSuggestInput(row, "entity_name", d.entity_name, "ชื่อ-สกุล / บริษัท...", "w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60")}
-                    </td>
-                    <td className="px-1.5 py-1 border-r border-[#163066]">
-                      {renderSuggestInput(row, "entity_country", d.entity_country, "ประเทศ...", "w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60")}
-                    </td>
-                    <td className="px-1.5 py-1 border-r border-[#163066]">
-                      {renderSuggestInput(row, "entity_address", d.entity_address, "ที่อยู่...", "w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60")}
-                    </td>
-                    <td className="px-1.5 py-1 border-r border-[#163066]">
-                      {renderSuggestInput(row, "entity_email", d.entity_email, "email@domain...", "w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60")}
-                    </td>
-                    <td className="px-1.5 py-1 border-r border-[#163066]">
-                      {renderSuggestInput(row, "entity_phone", d.entity_phone, "08x-xxx-xxxx", "w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60")}
-                    </td>
-                    <td className="px-1.5 py-1 border-r border-[#163066]">
-                      {renderSuggestInput(row, "entity_payment", d.entity_payment, "ช่องทางชำระเงิน...", "w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60")}
-                    </td>
-                    <td className="px-1.5 py-1 border-r-2 border-r-emerald-500/40">
-                      {renderSuggestInput(row, "entity_account_no", d.entity_account_no, "เลขที่บัญชี...", "w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60")}
-                    </td>
+                    {renderEditableCell(row, idx, "entity_user_id", d.entity_user_id, "User ID / เลขบัตร...", "w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60", "px-1.5 py-1 border-r border-[#163066]")}
+                    {renderEditableCell(row, idx, "entity_name", d.entity_name, "ชื่อ-สกุล / บริษัท...", "w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60", "px-1.5 py-1 border-r border-[#163066]")}
+                    {renderEditableCell(row, idx, "entity_country", d.entity_country, "ประเทศ...", "w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60", "px-1.5 py-1 border-r border-[#163066]")}
+                    {renderEditableCell(row, idx, "entity_address", d.entity_address, "ที่อยู่...", "w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60", "px-1.5 py-1 border-r border-[#163066]")}
+                    {renderEditableCell(row, idx, "entity_email", d.entity_email, "email@domain...", "w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60", "px-1.5 py-1 border-r border-[#163066]")}
+                    {renderEditableCell(row, idx, "entity_phone", d.entity_phone, "08x-xxx-xxxx", "w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60", "px-1.5 py-1 border-r border-[#163066]")}
+                    {renderEditableCell(row, idx, "entity_payment", d.entity_payment, "ช่องทางชำระเงิน...", "w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60", "px-1.5 py-1 border-r border-[#163066]")}
+                    {renderEditableCell(row, idx, "entity_account_no", d.entity_account_no, "เลขที่บัญชี...", "w-full bg-[#05112b] border border-transparent focus:border-emerald-400 rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60", "px-1.5 py-1 border-r-2 border-r-emerald-500/40")}
                     {/* ข้อมูล Access IP ขั้นที่ 2 */}
-                    <td className="px-1.5 py-1 border-r border-[#163066]">
-                      {renderSuggestInput(row, "access_service", d.access_service, "บริการ/Service...", "w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60")}
-                    </td>
-                    <td className="px-1.5 py-1 border-r border-[#163066]">
-                      {renderSuggestInput(row, "access_datetime_local", d.access_datetime_local, "YYYY-MM-DD HH:mm:ss", "w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60")}
-                    </td>
-                    <td className="px-1.5 py-1 border-r border-[#163066]">
-                      {renderSuggestInput(row, "access_ip", d.access_ip, "Access IP...", "w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-sky-200 font-mono text-xs focus:outline-none disabled:opacity-60")}
-                    </td>
-                    <td className="px-1.5 py-1 border-r border-[#163066]">
-                      {renderSuggestInput(row, "access_remote_port", d.access_remote_port, "Port...", "w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60")}
-                    </td>
-                    <td className="px-1.5 py-1 border-r border-[#163066]">
-                      {renderSuggestInput(row, "access_ip_country", d.access_ip_country, "ประเทศ...", "w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60")}
-                    </td>
-                    <td className="px-1.5 py-1 border-r border-[#163066]">
-                      {renderSuggestInput(row, "access_network", d.access_network, "Network...", "w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60")}
-                    </td>
-                    <td className="px-1.5 py-1">
-                      {renderSuggestInput(row, "access_isp", d.access_isp, "ISP...", "w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60")}
-                    </td>
+                    {renderEditableCell(row, idx, "access_service", d.access_service, "บริการ/Service...", "w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60", "px-1.5 py-1 border-r border-[#163066]")}
+                    {renderEditableCell(row, idx, "access_datetime_local", d.access_datetime_local, "YYYY-MM-DD HH:mm:ss", "w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60", "px-1.5 py-1 border-r border-[#163066]")}
+                    {renderEditableCell(row, idx, "access_ip", d.access_ip, "Access IP...", "w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-sky-200 font-mono text-xs focus:outline-none disabled:opacity-60", "px-1.5 py-1 border-r border-[#163066]")}
+                    {renderEditableCell(row, idx, "access_remote_port", d.access_remote_port, "Port...", "w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-white font-mono text-xs focus:outline-none disabled:opacity-60", "px-1.5 py-1 border-r border-[#163066]")}
+                    {renderEditableCell(row, idx, "access_ip_country", d.access_ip_country, "ประเทศ...", "w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60", "px-1.5 py-1 border-r border-[#163066]")}
+                    {renderEditableCell(row, idx, "access_network", d.access_network, "Network...", "w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60", "px-1.5 py-1 border-r border-[#163066]")}
+                    {renderEditableCell(row, idx, "access_isp", d.access_isp, "ISP...", "w-full bg-[#05112b] border border-transparent focus:border-sky-400 rounded px-2 py-1 text-white text-xs focus:outline-none disabled:opacity-60", "px-1.5 py-1")}
                   </tr>
                 );
               })}

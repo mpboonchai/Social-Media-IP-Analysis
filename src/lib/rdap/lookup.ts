@@ -8,6 +8,22 @@ export function is3bbResolvedHost(hostname: string): boolean {
   return /\.3bb\.(?:co|in)\.th\.?$/i.test(String(hostname || "").trim());
 }
 
+/**
+ * Verified legacy 3BB IPv4 pools transferred to AWN-CO-LTD-TH (AIS) after the AIS-3BB merger,
+ * confirmed 100% resolving to *.3bb.co.th via IPNetInfo:
+ * - 49.48.0.0/15 (49.48-49.x)
+ * - 110.164.128.0/17 (110.164.128-255.x)
+ * - 171.4.0.0/14 (171.4-7.x)
+ * - 180.183.0.0/16
+ * - 183.88.0.0/15 (183.88-89.x)
+ * - 223.204.0.0/14 (223.204-207.x)
+ */
+export function isVerified3bbInAwnIpv4(ip: string): boolean {
+  return /^(?:49\.(?:48|49)\.|110\.164\.(?:12[89]|1[3-9]\d|2\d\d)\.|171\.[4-7]\.|180\.183\.|183\.(?:88|89)\.|223\.20[4-7]\.)/.test(
+    String(ip || "").trim()
+  );
+}
+
 export function isAisNetworkText(network: string, owner: string): boolean {
   return /ais|awn[\s_-]*co|advanced\s+wireless|advanced\s+info|\bsbn\b/i.test(
     `${network || ""} ${owner || ""}`
@@ -186,11 +202,15 @@ export async function lookupOrFetchRdap(
     let network = String(data.name || "").trim().slice(0, 255);
     const owner = extractOwnerFromEntities(data.entities);
 
-    // If AIS/AWN IP resolves via Reverse DNS (PTR) to *.3bb.co.th or *.3bb.in.th, tag network as "... (3BB)"
+    // If AIS/AWN IP is in a verified 3BB pool OR resolves via PTR to *.3bb.co.th / *.3bb.in.th, tag "(3BB)"
     if (isAisNetworkText(network, owner)) {
-      const ptrHosts = await resolvePtrHostnames(ip, 1_500);
-      if (ptrHosts.some((h) => is3bbResolvedHost(h))) {
+      if (isVerified3bbInAwnIpv4(ip) || isVerified3bbInAwnIpv4(fromIp)) {
         network = append3bbTag(network);
+      } else {
+        const ptrHosts = await resolvePtrHostnames(ip, 1_500);
+        if (ptrHosts.some((h) => is3bbResolvedHost(h))) {
+          network = append3bbTag(network);
+        }
       }
     }
 

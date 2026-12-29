@@ -7,6 +7,7 @@ import {
   append3bbTag,
   invalidateRdapRangeCache,
   is3bbResolvedHost,
+  isVerified3bbInAwnIpv4,
   resolvePtrHostnames,
 } from "@/lib/rdap/lookup";
 
@@ -83,13 +84,20 @@ export async function POST() {
   const worker = async () => {
     while (cursor < ranges.length && Date.now() < deadline) {
       const r = ranges[cursor++];
-      const testIp = String(r.sample_ip || r.from_ip || "").trim();
+      const fromIp = String(r.from_ip || "").trim();
+      const testIp = String(r.sample_ip || fromIp || "").trim();
       if (!testIp) continue;
 
       scanned += 1;
-      const hosts = await resolvePtrHostnames(testIp, 1_800);
-      const matchedHost = hosts.find((h) => is3bbResolvedHost(h));
-      if (!matchedHost) continue;
+      let matchedReason = "";
+      if (isVerified3bbInAwnIpv4(testIp) || isVerified3bbInAwnIpv4(fromIp)) {
+        matchedReason = "verified-3bb-pool (*.3bb.co.th)";
+      } else {
+        const hosts = await resolvePtrHostnames(testIp, 1_800);
+        const matchedHost = hosts.find((h) => is3bbResolvedHost(h));
+        if (matchedHost) matchedReason = matchedHost;
+      }
+      if (!matchedReason) continue;
 
       const oldName = String(r.network_name || "").trim();
       const newName = append3bbTag(oldName);
@@ -109,7 +117,7 @@ export async function POST() {
           ip: testIp,
           old_name: oldName,
           new_name: newName,
-          ptr_host: matchedHost,
+          ptr_host: matchedReason,
         });
       }
     }

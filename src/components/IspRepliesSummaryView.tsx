@@ -64,6 +64,7 @@ export default function IspRepliesSummaryView({ onOpenCaseDossier, onJumpToSearc
   const [search, setSearch] = useState("");
   const [scope, setScope] = useState<"all" | "datacenter" | "has_hop2" | "thai_hop2">("all");
   const [expandedIsps, setExpandedIsps] = useState<Record<string, boolean>>({});
+  const [expandedEntities, setExpandedEntities] = useState<Record<string, boolean>>({});
   const [copiedBrief, setCopiedBrief] = useState(false);
 
   const loadData = useCallback(async () => {
@@ -80,14 +81,13 @@ export default function IspRepliesSummaryView({ onOpenCaseDossier, onJumpToSearc
       const provs = (body.providers || []) as IspReplyProviderSummary[];
       setProviders(provs);
       setHop2List((body.hop2_followups || []) as Hop2AccessItem[]);
-      // Auto-expand Data Center providers & top 3 providers for immediate readability
+      // Auto-expand only the top 2 providers so the page stays clean and scannable
       const initialExpand: Record<string, boolean> = {};
-      provs.forEach((p, idx) => {
-        if (p.is_datacenter || p.hop2_count > 0 || idx < 2) {
-          initialExpand[p.isp_name] = true;
-        }
+      provs.slice(0, 2).forEach((p) => {
+        initialExpand[p.isp_name] = true;
       });
       setExpandedIsps(initialExpand);
+      setExpandedEntities({});
     } catch {
       setError("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
     } finally {
@@ -607,23 +607,57 @@ export default function IspRepliesSummaryView({ onOpenCaseDossier, onJumpToSearc
           </div>
         ) : (
           <div className="space-y-3">
+            {/* Compact Expand / Collapse Controls */}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-blue-200 px-1">
+              <span>
+                แสดง <strong className="text-white">{fmt(filteredProviders.length)}</strong> ผู้ให้บริการ ·
+                คลิกที่แถวผู้เช่าช่วงเพื่อดูรายละเอียดครบทุกช่องและเส้นทาง Access IP ขั้นที่ 2
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const all: Record<string, boolean> = {};
+                    filteredProviders.forEach((p) => {
+                      all[p.isp_name] = true;
+                    });
+                    setExpandedIsps(all);
+                  }}
+                  className="px-2.5 py-1 rounded-md bg-[#0a1d45] hover:bg-[#133273] border border-[#244894] text-blue-100 font-semibold"
+                >
+                  ขยายทุก ISP
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExpandedIsps({});
+                    setExpandedEntities({});
+                  }}
+                  className="px-2.5 py-1 rounded-md bg-[#0a1d45] hover:bg-[#133273] border border-[#244894] text-slate-300 font-semibold"
+                >
+                  ย่อทั้งหมด
+                </button>
+              </div>
+            </div>
+
             {filteredProviders.map((prov) => {
               const isOpen = Boolean(expandedIsps[prov.isp_name]);
               return (
                 <div
                   key={prov.isp_name}
-                  className={`rounded-xl border overflow-hidden ${
+                  className={`rounded-xl border overflow-hidden transition-colors ${
                     prov.is_datacenter
-                      ? "bg-[#0a1d45] border-violet-500/55"
+                      ? "bg-[#0a1d45] border-violet-500/50"
                       : "bg-[#0a1d45] border-[#1d3a78]"
                   }`}
                 >
+                  {/* Clean ISP Header Bar */}
                   <button
                     type="button"
                     onClick={() =>
                       setExpandedIsps((prev) => ({ ...prev, [prov.isp_name]: !prev[prov.isp_name] }))
                     }
-                    className="w-full px-4 py-3 bg-[#071638] hover:bg-[#0d2252] flex flex-wrap items-center justify-between gap-2 text-left transition"
+                    className="w-full px-4 py-3 bg-[#071638] hover:bg-[#0d2252] flex flex-wrap items-center justify-between gap-3 text-left transition"
                   >
                     <div className="flex flex-wrap items-center gap-2 min-w-0">
                       {isOpen ? (
@@ -633,195 +667,283 @@ export default function IspRepliesSummaryView({ onOpenCaseDossier, onJumpToSearc
                       )}
                       <span className="text-sm font-extrabold text-white">{prov.isp_name}</span>
                       {prov.is_datacenter ? (
-                        <span className="px-2 py-0.5 rounded-full bg-violet-600/30 border border-violet-400/60 text-violet-200 text-[10px] font-bold">
-                          Data Center / IDC (ปล่อยเช่าช่วง)
+                        <span className="px-2 py-0.5 rounded-full bg-violet-600/25 border border-violet-400/50 text-violet-200 text-[10px] font-bold">
+                          Data Center / IDC
                         </span>
                       ) : (
-                        <span className="px-2 py-0.5 rounded-full bg-[#133273] border border-[#244894] text-blue-200 text-[10px]">
+                        <span className="px-2 py-0.5 rounded-full bg-[#133273] text-blue-200 text-[10px]">
                           {prov.category_label}
                         </span>
                       )}
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
-                      <span className="text-blue-200">
-                        ตอบกลับ <strong className="text-white">{fmt(prov.reply_events)}</strong> ({fmt(prov.unique_ips)} IP)
+                    <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono">
+                      <span className="text-slate-300">
+                        <strong className="text-white">{fmt(prov.unique_ips)}</strong> IP
                       </span>
-                      <span className="px-2 py-0.5 rounded bg-emerald-950/70 border border-emerald-500/40 text-emerald-300">
-                        ผู้เช่าช่วง/ผู้ใช้: {fmt(prov.identified_entities_count)}
+                      <span className="text-emerald-300">
+                        ผู้ใช้/เช่าช่วง <strong>{fmt(prov.identified_entities_count)}</strong> ราย
                       </span>
                       {prov.hop2_count > 0 && (
-                        <span className="px-2 py-0.5 rounded bg-sky-950/70 border border-sky-400/50 text-sky-200">
-                          Hop-2: {fmt(prov.hop2_count)}
+                        <span className="text-sky-300">
+                          Hop-2 <strong>{fmt(prov.hop2_count)}</strong>
                         </span>
                       )}
                       {prov.hop2_thai_count > 0 && (
-                        <span className="px-2 py-0.5 rounded bg-amber-500/25 border border-amber-400/60 text-amber-200 font-bold">
-                          ต้องขอต่อ (ไทย): {fmt(prov.hop2_thai_count)}
+                        <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/60 text-amber-200 font-bold">
+                          ขอไทยต่อ {fmt(prov.hop2_thai_count)}
                         </span>
                       )}
                     </div>
                   </button>
 
+                  {/* Scannable Compact Table + Click-to-Expand Full Details */}
                   {isOpen && (
-                    <div className="p-3 space-y-2.5">
-                      {prov.sub_lessors.map((sub) => (
-                        <div
-                          key={sub.entity_key}
-                          className={`rounded-lg p-3 border space-y-2 ${
-                            sub.has_thai_hop2
-                              ? "bg-amber-950/15 border-amber-400/50"
-                              : "bg-[#05112b] border-[#1d3a78]"
-                          }`}
-                        >
-                          {/* Sub-lessor / Entity Header */}
-                          <div className="flex flex-wrap items-start justify-between gap-2">
-                            <div className="space-y-1 min-w-0">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <UserCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-                                <span className="text-sm font-bold text-white break-words">
-                                  {sub.entity_name}
-                                </span>
-                                {sub.entity_user_id && (
-                                  <span className="px-1.5 py-0.5 rounded bg-[#0a1d45] border border-[#244894] font-mono text-[10px] text-sky-200">
-                                    ID: {sub.entity_user_id}
-                                  </span>
-                                )}
-                                {sub.has_thai_hop2 && (
-                                  <span className="px-2 py-0.5 rounded-full bg-amber-500/25 border border-amber-400/70 text-amber-200 text-[10px] font-bold">
-                                    มี Access IP ไทยให้ขอต่อ
-                                  </span>
-                                )}
-                              </div>
-                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-blue-200">
-                                {sub.entity_phone && (
-                                  <span>
-                                    โทร: <strong className="font-mono text-white">{sub.entity_phone}</strong>
-                                  </span>
-                                )}
-                                {sub.entity_email && (
-                                  <span>
-                                    อีเมล: <strong className="font-mono text-sky-200">{sub.entity_email}</strong>
-                                  </span>
-                                )}
-                                {sub.entity_country && (
-                                  <span>
-                                    ประเทศ: <strong className="text-white">{sub.entity_country}</strong>
-                                  </span>
-                                )}
-                                {sub.entity_payment && (
-                                  <span>
-                                    ชำระเงิน: <strong className="text-emerald-300">{sub.entity_payment}</strong>
-                                  </span>
-                                )}
-                                {sub.entity_account_no && (
-                                  <span>
-                                    เลขบัญชี: <strong className="font-mono text-amber-200">{sub.entity_account_no}</strong>
-                                  </span>
-                                )}
-                              </div>
-                              {sub.entity_address && (
-                                <div className="text-[11px] text-slate-300">ที่อยู่: {sub.entity_address}</div>
-                              )}
-                              {sub.raw_variants && sub.raw_variants.length > 0 && (
-                                <div className="text-[10px] text-slate-400/90 leading-relaxed">
-                                  รายละเอียดต้นฉบับที่รวมแล้ว ({fmt(sub.raw_variants.length)} รูปแบบ):{" "}
-                                  <span className="text-slate-300">
-                                    {sub.raw_variants.slice(0, 3).join(" | ")}
-                                    {sub.raw_variants.length > 3 ? ` (+${sub.raw_variants.length - 3})` : ""}
-                                  </span>
-                                </div>
-                              )}
-                            </div>
+                    <div className="overflow-x-auto border-t border-[#163066]">
+                      <table className="w-full text-xs text-left border-collapse">
+                        <thead className="bg-[#05112b] text-blue-300/90 text-[11px]">
+                          <tr className="border-b border-[#163066]">
+                            <th className="px-3 py-2 w-8"></th>
+                            <th className="px-3 py-2 min-w-[230px]">ชื่อผู้เช่าช่วง / ผู้ใช้บริการ</th>
+                            <th className="px-3 py-2 min-w-[190px]">ติดต่อหลัก (โทร / อีเมล)</th>
+                            <th className="px-3 py-2 min-w-[120px] text-center">IP / คดี</th>
+                            <th className="px-3 py-2 min-w-[175px]">Access IP ขั้นที่ 2 (Hop-2)</th>
+                            <th className="px-3 py-2 w-24 text-right">รายละเอียด</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#163066]/80">
+                          {prov.sub_lessors.map((sub) => {
+                            const rowId = `${prov.isp_name}::${sub.entity_key}`;
+                            const isRowOpen = Boolean(expandedEntities[rowId]);
+                            const thaiHopCount = sub.access_hops.filter((h) => h.is_thai_hop2).length;
+                            const foreignHopCount = sub.access_hops.length - thaiHopCount;
 
-                            <div className="text-right text-[11px] space-y-1 shrink-0">
-                              <div className="font-mono text-[#ffd000] font-bold">
-                                {fmt(sub.event_count)} รายการ · {fmt(sub.unique_ips.length)} IP
-                              </div>
-                              {sub.letters.length > 0 && (
-                                <div className="text-[10px] text-blue-300 font-mono max-w-[220px] truncate" title={sub.letters.join(", ")}>
-                                  หมาย: {sub.letters.slice(0, 2).join(", ")}
-                                  {sub.letters.length > 2 ? ` +${sub.letters.length - 2}` : ""}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-
-                          {/* Linked Cases & Source IPs */}
-                          <div className="flex flex-wrap items-center gap-2 text-[11px] pt-1 border-t border-[#163066]">
-                            {sub.cases.length > 0 && (
-                              <span className="inline-flex flex-wrap items-center gap-1 text-slate-300">
-                                Case ID:{" "}
-                                <CaseIdLinks value={sub.cases.join(" / ")} onOpen={onOpenCaseDossier} />
-                              </span>
-                            )}
-                            {sub.unique_ips.length > 0 && (
-                              <span className="text-slate-400">
-                                | IP ต้นทาง:{" "}
-                                {sub.unique_ips.slice(0, 5).map((ip) => (
-                                  <button
-                                    key={ip}
-                                    type="button"
-                                    onClick={() => onJumpToSearch?.(ip)}
-                                    className="mr-1.5 font-mono text-[#ffd000] hover:underline"
-                                    title="คลิกเพื่อค้นหา IP นี้ในตารางหลัก"
-                                  >
-                                    {ip}
-                                  </button>
-                                ))}
-                                {sub.unique_ips.length > 5 ? `+${sub.unique_ips.length - 5}` : ""}
-                              </span>
-                            )}
-                          </div>
-
-                          {/* Hop-2 Access IP Chain Visualization */}
-                          {sub.access_hops.length > 0 && (
-                            <div className="rounded-lg bg-[#071638] border border-sky-500/35 p-2.5 space-y-1.5">
-                              <div className="text-[11px] font-bold text-sky-300 flex items-center gap-1.5">
-                                <ArrowRight className="w-3.5 h-3.5" />
-                                เส้นทางเชื่อมต่อ Access IP ขั้นที่ 2 ({fmt(sub.access_hops.length)} จุด) — พบการเชื่อมต่อไปยัง:
-                              </div>
-                              <div className="space-y-1.5">
-                                {sub.access_hops.map((h, hi) => (
-                                  <div
-                                    key={`${h.record_key}-${hi}`}
-                                    className="flex flex-wrap items-center justify-between gap-2 rounded bg-[#05112b] border border-[#1d3a78] px-2.5 py-1.5 text-[11px]"
-                                  >
-                                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                                      <span className="font-mono text-violet-300">{h.source_ip}</span>
-                                      <ArrowRight className="w-3 h-3 text-slate-400" />
-                                      <span className="font-mono font-bold text-[#ffd000]">
-                                        {h.access_ip}
-                                        {h.access_remote_port ? `:${h.access_remote_port}` : ""}
+                            return (
+                              <React.Fragment key={sub.entity_key}>
+                                <tr
+                                  onClick={() =>
+                                    setExpandedEntities((prev) => ({
+                                      ...prev,
+                                      [rowId]: !prev[rowId],
+                                    }))
+                                  }
+                                  className={`cursor-pointer transition-colors ${
+                                    isRowOpen
+                                      ? "bg-[#10285e]/75"
+                                      : sub.has_thai_hop2
+                                      ? "bg-amber-950/15 hover:bg-amber-950/30"
+                                      : "bg-[#071638]/40 hover:bg-[#0d2252]/70"
+                                  }`}
+                                >
+                                  <td className="px-3 py-2.5 text-center text-blue-300">
+                                    {isRowOpen ? (
+                                      <ChevronDown className="w-3.5 h-3.5 text-[#ffd000] mx-auto" />
+                                    ) : (
+                                      <ChevronRight className="w-3.5 h-3.5 mx-auto" />
+                                    )}
+                                  </td>
+                                  <td className="px-3 py-2.5">
+                                    <div className="flex items-center gap-2">
+                                      <UserCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                      <span className="font-bold text-white leading-snug">
+                                        {sub.entity_name}
                                       </span>
-                                      <span className="text-sky-200">
-                                        ({h.access_isp || h.access_network || "ไม่ระบุ ISP"} ·{" "}
-                                        {h.access_ip_country || "ไม่ระบุประเทศ"})
-                                      </span>
-                                      {h.access_datetime_local && (
-                                        <span className="font-mono text-emerald-300">
-                                          · {formatDateTimeDMY(h.access_datetime_local)}
-                                        </span>
-                                      )}
-                                      {h.access_service && (
-                                        <span className="px-1.5 py-0.5 rounded bg-[#0a1d45] text-[10px] text-slate-300">
-                                          {h.access_service}
-                                        </span>
-                                      )}
                                     </div>
-                                    {renderNextActionBadge(h.next_action)}
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          )}
+                                    <div className="flex flex-wrap items-center gap-1.5 mt-0.5 pl-5 text-[10px] text-slate-400">
+                                      {sub.entity_user_id && (
+                                        <span className="font-mono text-sky-300">ID: {sub.entity_user_id}</span>
+                                      )}
+                                      {sub.entity_country && <span>· {sub.entity_country}</span>}
+                                    </div>
+                                  </td>
+                                  <td className="px-3 py-2.5 text-[11px]">
+                                    {sub.entity_phone || sub.entity_email ? (
+                                      <div className="space-y-0.5">
+                                        {sub.entity_phone && (
+                                          <div className="font-mono text-white truncate max-w-[200px]" title={sub.entity_phone}>
+                                            {sub.entity_phone}
+                                          </div>
+                                        )}
+                                        {sub.entity_email && (
+                                          <div className="font-mono text-sky-300 truncate max-w-[200px]" title={sub.entity_email}>
+                                            {sub.entity_email}
+                                          </div>
+                                        )}
+                                      </div>
+                                    ) : (
+                                      <span className="text-slate-500">—</span>
+                                    )}
+                                  </td>
+                                  <td className="px-3 py-2.5 text-center font-mono text-[11px]">
+                                    <span className="text-[#ffd000] font-bold">{fmt(sub.unique_ips.length)}</span>
+                                    <span className="text-slate-400"> IP</span>
+                                    <span className="text-slate-600 mx-1">·</span>
+                                    <span className="text-blue-200">{fmt(sub.cases.length)}</span>
+                                    <span className="text-slate-400"> คดี</span>
+                                  </td>
+                                  <td className="px-3 py-2.5">
+                                    {sub.access_hops.length === 0 ? (
+                                      <span className="text-slate-500 text-[11px]">—</span>
+                                    ) : (
+                                      <div className="flex flex-wrap items-center gap-1">
+                                        {thaiHopCount > 0 && (
+                                          <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/60 text-amber-200 text-[10px] font-bold">
+                                            ขอไทยต่อ {fmt(thaiHopCount)} จุด
+                                          </span>
+                                        )}
+                                        {foreignHopCount > 0 && (
+                                          <span className="px-2 py-0.5 rounded-full bg-sky-600/20 border border-sky-400/50 text-sky-200 text-[10px] font-semibold">
+                                            ตปท./อื่น {fmt(foreignHopCount)} จุด
+                                          </span>
+                                        )}
+                                      </div>
+                                    )}
+                                  </td>
+                                  <td className="px-3 py-2.5 text-right">
+                                    <span className="text-[11px] font-semibold text-[#ffd000]">
+                                      {isRowOpen ? "ซ่อน" : "ดูทั้งหมด"}
+                                    </span>
+                                  </td>
+                                </tr>
 
-                          {sub.results.length > 0 && (
-                            <div className="text-[11px] text-slate-300/90 italic">
-                              หมายเหตุจากไฟล์ตอบกลับ: {sub.results.slice(0, 3).join(" | ")}
-                            </div>
-                          )}
-                        </div>
-                      ))}
+                                {/* Expanded Structured 2-Column Detail Drawer */}
+                                {isRowOpen && (
+                                  <tr className="bg-[#05112b]">
+                                    <td colSpan={6} className="p-4">
+                                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                                        {/* Left Column: Complete Identity & Case Metadata */}
+                                        <div className="rounded-lg bg-[#071638] border border-[#1d3a78] p-3.5 space-y-2.5">
+                                          <div className="text-[11px] font-bold text-emerald-300 uppercase tracking-wide border-b border-[#163066] pb-1.5">
+                                            ข้อมูลผู้เช่าช่วง / ผู้จดทะเบียน ({fmt(sub.event_count)} รายการ)
+                                          </div>
+                                          <dl className="grid grid-cols-[105px_1fr] gap-y-1.5 gap-x-2 text-[11px]">
+                                            {sub.entity_address && (
+                                              <>
+                                                <dt className="text-slate-400">ที่อยู่</dt>
+                                                <dd className="text-slate-100 leading-relaxed">{sub.entity_address}</dd>
+                                              </>
+                                            )}
+                                            {sub.entity_payment && (
+                                              <>
+                                                <dt className="text-slate-400">การชำระเงิน</dt>
+                                                <dd className="text-emerald-300 font-medium">{sub.entity_payment}</dd>
+                                              </>
+                                            )}
+                                            {sub.entity_account_no && (
+                                              <>
+                                                <dt className="text-slate-400">เลขที่บัญชี</dt>
+                                                <dd className="font-mono text-amber-200">{sub.entity_account_no}</dd>
+                                              </>
+                                            )}
+                                            {sub.letters.length > 0 && (
+                                              <>
+                                                <dt className="text-slate-400">เลขหนังสือ</dt>
+                                                <dd className="font-mono text-blue-200">{sub.letters.join(", ")}</dd>
+                                              </>
+                                            )}
+                                            {sub.cases.length > 0 && (
+                                              <>
+                                                <dt className="text-slate-400">Case ID</dt>
+                                                <dd>
+                                                  <CaseIdLinks value={sub.cases.join(" / ")} onOpen={onOpenCaseDossier} />
+                                                </dd>
+                                              </>
+                                            )}
+                                            {sub.unique_ips.length > 0 && (
+                                              <>
+                                                <dt className="text-slate-400">IP ต้นทาง</dt>
+                                                <dd className="flex flex-wrap gap-1.5">
+                                                  {sub.unique_ips.map((ip) => (
+                                                    <button
+                                                      key={ip}
+                                                      type="button"
+                                                      onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        onJumpToSearch?.(ip);
+                                                      }}
+                                                      className="px-1.5 py-0.5 rounded bg-[#05112b] border border-[#244894] font-mono text-[10px] text-[#ffd000] hover:border-[#ffd000]"
+                                                      title="คลิกเพื่อค้นหา IP นี้ในตารางหลัก"
+                                                    >
+                                                      {ip}
+                                                    </button>
+                                                  ))}
+                                                </dd>
+                                              </>
+                                            )}
+                                            {sub.results.length > 0 && (
+                                              <>
+                                                <dt className="text-slate-400">หมายเหตุ</dt>
+                                                <dd className="text-slate-200 italic">{sub.results.join(" | ")}</dd>
+                                              </>
+                                            )}
+                                          </dl>
+                                          {sub.raw_variants && sub.raw_variants.length > 0 && (
+                                            <div className="pt-2 border-t border-[#163066] text-[10px] text-slate-400 leading-relaxed">
+                                              <span className="font-semibold text-slate-300">ข้อความต้นฉบับที่รวมแล้ว: </span>
+                                              {sub.raw_variants.join(" | ")}
+                                            </div>
+                                          )}
+                                        </div>
+
+                                        {/* Right Column: Hop-2 Access IP Chain */}
+                                        <div className="rounded-lg bg-[#071638] border border-sky-500/35 p-3.5 space-y-2.5">
+                                          <div className="text-[11px] font-bold text-sky-300 uppercase tracking-wide border-b border-[#163066] pb-1.5 flex items-center justify-between">
+                                            <span>เส้นทาง Access IP ขั้นที่ 2 ({fmt(sub.access_hops.length)} จุด)</span>
+                                            {thaiHopCount > 0 && (
+                                              <span className="text-[10px] text-amber-300 normal-case">
+                                                ในไทย {fmt(thaiHopCount)} จุด
+                                              </span>
+                                            )}
+                                          </div>
+                                          {sub.access_hops.length === 0 ? (
+                                            <div className="py-6 text-center text-[11px] text-slate-400">
+                                              ไม่มีรายการ Access IP ขั้นที่ 2 (สิ้นสุดที่ผู้ใช้รายนี้)
+                                            </div>
+                                          ) : (
+                                            <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                                              {sub.access_hops.map((h, hi) => (
+                                                <div
+                                                  key={`${h.record_key}-${hi}`}
+                                                  className="rounded-md bg-[#05112b] border border-[#1d3a78] p-2.5 space-y-1 text-[11px]"
+                                                >
+                                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                                    <div className="flex items-center gap-1.5 font-mono">
+                                                      <span className="text-violet-300">{h.source_ip}</span>
+                                                      <ArrowRight className="w-3 h-3 text-slate-500" />
+                                                      <span className="font-bold text-[#ffd000]">
+                                                        {h.access_ip}
+                                                        {h.access_remote_port ? `:${h.access_remote_port}` : ""}
+                                                      </span>
+                                                    </div>
+                                                    {renderNextActionBadge(h.next_action)}
+                                                  </div>
+                                                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-slate-300">
+                                                    <span className="text-sky-200 font-medium">
+                                                      {h.access_isp || h.access_network || "ไม่ระบุ ISP"} ·{" "}
+                                                      {h.access_ip_country || "ไม่ระบุประเทศ"}
+                                                    </span>
+                                                    {h.access_datetime_local && (
+                                                      <span className="font-mono text-emerald-300">
+                                                        {formatDateTimeDMY(h.access_datetime_local)}
+                                                      </span>
+                                                    )}
+                                                    {h.access_service && (
+                                                      <span className="text-slate-400">({h.access_service})</span>
+                                                    )}
+                                                  </div>
+                                                </div>
+                                              ))}
+                                            </div>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                )}
+                              </React.Fragment>
+                            );
+                          })}
+                        </tbody>
+                      </table>
                     </div>
                   )}
                 </div>

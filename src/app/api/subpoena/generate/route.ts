@@ -17,6 +17,7 @@ import {
   type IspContactRow,
 } from "@/lib/subpoena/matcher";
 import {
+  formatRegisterProviderName,
   formatRegisterRequestData,
   generateSubpoenaRegisterWorkbook,
   type RegisterLetterRow,
@@ -970,7 +971,7 @@ export async function POST(req: NextRequest) {
       const regRow: RegisterLetterRow = {
         seq_no: seqNo,
         letter_no: letterNo,
-        provider_name: g.display_name,
+        provider_name: formatRegisterProviderName(g.display_name),
         request_type: registerRequestType,
         request_unit: registerRequestUnit,
         case_name: caseNameForReg,

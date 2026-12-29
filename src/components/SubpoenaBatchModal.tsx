@@ -422,11 +422,15 @@ export default function SubpoenaBatchModal({
   function copyRegisterTsv() {
     if (!registerRows.length) return;
     // Exact 10 columns (A-J) matching [ปอท.]สมุดคุมออกหมาย_.xlsx — no header row so user can Ctrl+V right into the next empty row!
+    const normalizeProvider = (name: string) =>
+      /advanced\s+wireless\s+network\s+company\s+limited\s+and\s+ais\s+group/i.test(String(name || ""))
+        ? "AIS Fibre"
+        : String(name || "").trim();
     const tsv = registerRows
       .map((r) =>
         [
           r.seq_no,
-          r.provider_name,
+          normalizeProvider(r.provider_name),
           r.request_type,
           r.request_unit,
           r.case_name,

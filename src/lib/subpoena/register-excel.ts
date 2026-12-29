@@ -52,6 +52,17 @@ export function formatRegisterRequestData(
  * Generates an Excel (.xlsx) workbook whose columns (A-J) match
  * "[ปอท.]สมุดคุมออกหมาย_.xlsx" 1-for-1 so rows can be copied and pasted directly.
  */
+/**
+ * Shortens verbose RDAP/contact provider labels for the subpoena register book (สมุดคุมออกหมาย).
+ */
+export function formatRegisterProviderName(name: string): string {
+  const s = String(name || "").trim();
+  if (/advanced\s+wireless\s+network\s+company\s+limited\s+and\s+ais\s+group/i.test(s)) {
+    return "AIS Fibre";
+  }
+  return s;
+}
+
 export async function generateSubpoenaRegisterWorkbook(
   rows: RegisterLetterRow[],
   issueDateIso: string
@@ -96,7 +107,7 @@ export async function generateSubpoenaRegisterWorkbook(
   for (const r of rows) {
     const added = ws.addRow({
       seq_no: r.seq_no,
-      provider_name: r.provider_name,
+      provider_name: formatRegisterProviderName(r.provider_name),
       request_type: r.request_type || "ภายใน",
       request_unit: r.request_unit || "ปอท",
       case_name: r.case_name || "TPO",

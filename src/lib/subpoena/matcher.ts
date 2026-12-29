@@ -370,7 +370,16 @@ export function renderEmailDraft(opts: {
       `ด้วยความเคารพอย่างสูง\n` +
       `พ.ต.อ.นิธิ ตรีสุวรรณ\n` +
       `ผกก.2 บก.ปอท.\n\n` +
-      `ผู้ประสานงาน:\n${opts.contact_name}\n${opts.contact_position}\nโทร. ${opts.contact_phone}\nอีเมล: ${opts.contact_email}`;
+      `พันตำรวจเอกเนติ วงษ์กุหลาบ\n` +
+      `รองผู้บังคับการ บก.ปอท.\n` +
+      `*********************\n` +
+      `พันตำรวจโทณัฐวุฒิ มงคลการ (น๊อตโตะ)\n` +
+      `รองผกก.(สอบสวน) กก.1 ก.ป\n` +
+      `โทร. +66991126565\n` +
+      `********************\n` +
+      `ว่าที่ พันตำรวจตรี ศุภเดช ธนชัยศิริ (Picke)\n` +
+      `สว.กก.2 บก.ปอท.\n` +
+      `โทร. +66965196351`;
 
     const bodyHtml =
       `<div style="font-family:'Sarabun',Arial,'Noto Sans Thai',sans-serif;font-size:14px;color:#111111;line-height:1.65;">` +
@@ -386,11 +395,17 @@ export function renderEmailDraft(opts: {
       `<div style="color:#0b57d0;font-weight:bold;font-size:16px;">พ.ต.อ.นิธิ ตรีสุวรรณ</div>` +
       `<div style="font-weight:bold;">ผกก.2 บก.ปอท.</div>` +
       `</div>` +
-      `<div style="border-top:1px solid #cbd5e1;padding-top:10px;font-size:13px;color:#334155;">` +
-      `<div>${escapeHtml(opts.contact_name)}</div>` +
-      `<div>${escapeHtml(opts.contact_position)}</div>` +
-      `<div>โทร. ${escapeHtml(opts.contact_phone)}</div>` +
-      `<div>อีเมล: ${escapeHtml(opts.contact_email)}</div>` +
+      `<div style="margin-top:16px;font-size:13px;color:#111111;line-height:1.5;">` +
+      `<div>พันตำรวจเอกเนติ วงษ์กุหลาบ</div>` +
+      `<div>รองผู้บังคับการ บก.ปอท.</div>` +
+      `<div>*********************</div>` +
+      `<div>พันตำรวจโทณัฐวุฒิ มงคลการ <span style="color:#a21caf;">(น๊อตโตะ)</span></div>` +
+      `<div>รองผกก.(สอบสวน) กก.1 ก.ป</div>` +
+      `<div>โทร. <a href="tel:+66991126565" style="color:#0b57d0;text-decoration:underline;">+66991126565</a></div>` +
+      `<div>********************</div>` +
+      `<div>ว่าที่ พันตำรวจตรี ศุภเดช ธนชัยศิริ <span style="color:#a21caf;">(Picke)</span></div>` +
+      `<div>สว.กก.2 บก.ปอท.</div>` +
+      `<div>โทร. <a href="tel:+66965196351" style="color:#0b57d0;text-decoration:underline;">+66965196351</a></div>` +
       `</div>` +
       `</div>`;
 

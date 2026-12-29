@@ -722,6 +722,15 @@ export default function IspRepliesSummaryView({ onOpenCaseDossier, onJumpToSearc
                               {sub.entity_address && (
                                 <div className="text-[11px] text-slate-300">ที่อยู่: {sub.entity_address}</div>
                               )}
+                              {sub.raw_variants && sub.raw_variants.length > 0 && (
+                                <div className="text-[10px] text-slate-400/90 leading-relaxed">
+                                  รายละเอียดต้นฉบับที่รวมแล้ว ({fmt(sub.raw_variants.length)} รูปแบบ):{" "}
+                                  <span className="text-slate-300">
+                                    {sub.raw_variants.slice(0, 3).join(" | ")}
+                                    {sub.raw_variants.length > 3 ? ` (+${sub.raw_variants.length - 3})` : ""}
+                                  </span>
+                                </div>
+                              )}
                             </div>
 
                             <div className="text-right text-[11px] space-y-1 shrink-0">

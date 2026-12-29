@@ -43,6 +43,7 @@ export interface SubLessorSummary {
   entity_phone: string;
   entity_payment: string;
   entity_account_no: string;
+  raw_variants: string[];
   event_count: number;
   unique_ips: string[];
   letters: string[];
@@ -91,6 +92,68 @@ function isThaiIspHint(net: string, isp: string): boolean {
   return /ais|awn|truemove|trueinternet|true\s*internet|truenet|dtac|trinet|3bb|tttbb|triple\s*t|\bnt\b|totnet|cat-bb|cat-idc|csloxinfo|\buih\b|symphony|\binet\b|readyidc|zcom|bangmod|nipa|proen|jastel/.test(
     c
   );
+}
+
+/**
+ * Extracts a clean canonical entity / sub-lessor name so rows with extra labels
+ * (e.g. "ชื่อผู้ขอใช้บริการ:", "ผู้ดูแล:", "IP:", "(Office) TaxID: ...", "Email: ...")
+ * merge into the same company/person card without losing any raw details.
+ */
+function extractCanonicalEntityInfo(rawName: string): {
+  display: string;
+  key: string;
+  inlineEmail: string;
+  inlineTaxId: string;
+} {
+  const original = String(rawName || "").replace(/\s+/g, " ").trim();
+  if (!original) return { display: "", key: "", inlineEmail: "", inlineTaxId: "" };
+
+  const emailMatch = original.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/);
+  const inlineEmail = emailMatch ? emailMatch[0] : "";
+  const taxMatch = original.match(/(?:tax\s*id|เลขประจำตัวผู้เสียภาษี)\s*[:#]?\s*([0-9A-Za-z-]+)/i);
+  const inlineTaxId = taxMatch ? taxMatch[1] : "";
+
+  // 1. Strip common leading Thai/English field labels
+  let s = original.replace(
+    /^(?:ชื่อผู้ขอใช้บริการ|ชื่อผู้จดทะเบียน|ชื่อผู้ใช้บริการ|ผู้ขอใช้บริการ|ผู้จดทะเบียน|ผู้เช่าช่วง|ชื่อ-สกุล|ชื่อ|ลูกค้า|customer|subscriber|entity|name)\s*[:\-–]\s*/i,
+    ""
+  );
+
+  // 2. If it contains a Thai legal entity name ("บริษัท ... จำกัด (มหาชน)?" / "บจก." / "หจก." / "ห้างหุ้นส่วนจำกัด ..."),
+  // keep strictly the core legal entity name (strips trailing business descriptions, ผู้ดูแล, IP, etc.)
+  const thaiCoMatch = s.match(
+    /(?:บริษัท\s+.+?\s+จำกัด(?:\s*\(มหาชน\))?|บมจ\.\s*.+?(?=\s+(?:ผู้ดูแล|ชื่อผู้ดูแล|ที่อยู่|โทร|email|อีเมล|tax|ip\s*:)|$)|บจก\.\s*.+?(?=\s+(?:ผู้ดูแล|ชื่อผู้ดูแล|ที่อยู่|โทร|email|อีเมล|tax|ip\s*:)|$)|ห้างหุ้นส่วนจำกัด\s+.+?(?=\s+(?:ผู้ดูแล|ชื่อผู้ดูแล|ที่อยู่|โทร|email|อีเมล|tax|ip\s*:)|$)|หจก\.\s*.+?(?=\s+(?:ผู้ดูแล|ชื่อผู้ดูแล|ที่อยู่|โทร|email|อีเมล|tax|ip\s*:)|$))/i
+  );
+  if (thaiCoMatch) {
+    s = thaiCoMatch[0].trim();
+  } else {
+    // 3. Otherwise cut off trailing inline metadata annotations
+    s = s
+      .replace(
+        /\s+(?:ชื่อผู้ดูแล|ผู้ดูแล|ติดต่อ|ผู้ติดต่อ|โทร\.?|โทรศัพท์|เบอร์โทร|เบอร์|มือถือ|e-?mail|อีเมล|tax\s*id|เลขประจำตัวผู้เสียภาษี|เลขบัตร|ที่อยู่|address|ตำแหน่ง|ip\s*address|ip\s*:)\b.*$/i,
+        ""
+      )
+      .replace(/\s*\(\s*(?:office|head\s*office|branch|hq|สำนักงานใหญ่|สาขา[^)]*)\s*\)\s*/gi, " ")
+      .replace(/[\s,;:|\-\/]+$/, "")
+      .trim();
+  }
+
+  const display = s || original;
+  const key = display
+    .toLowerCase()
+    .replace(/[\s.,;:'"()\[\]{}\/\\\-_]+/g, "")
+    .trim();
+
+  return { display, key: key || original.toLowerCase(), inlineEmail, inlineTaxId };
+}
+
+function mergeDistinctField(current: string, incoming: string): string {
+  const inc = String(incoming || "").trim();
+  if (!inc) return current;
+  if (!current) return inc;
+  const parts = current.split(/\s+\/\s+/).map((p) => p.trim());
+  if (parts.some((p) => p.toLowerCase() === inc.toLowerCase())) return current;
+  return [...parts, inc].slice(0, 5).join(" / ");
 }
 
 export async function GET() {
@@ -179,6 +242,7 @@ export async function GET() {
         entity_phone: string;
         entity_payment: string;
         entity_account_no: string;
+        raw_variants: Set<string>;
         event_count: number;
         ips: Set<string>;
         letters: Set<string>;
@@ -288,8 +352,12 @@ export async function GET() {
       prov.unidentified_events += 1;
     }
 
+    const canonical = extractCanonicalEntityInfo(entityName);
+    const effectiveEmail = entityEmail || canonical.inlineEmail;
+    const effectiveUserId = entityUserId || canonical.inlineTaxId;
     const entityKey =
-      (entityName || entityUserId || entityPhone || entityEmail || entityAccountNo || "(ยังไม่ได้ระบุชื่อผู้ใช้)")
+      canonical.key ||
+      (effectiveUserId || entityPhone || effectiveEmail || entityAccountNo || "(ยังไม่ได้ระบุชื่อผู้ใช้)")
         .toLowerCase()
         .replace(/\s+/g, " ")
         .trim();
@@ -302,14 +370,15 @@ export async function GET() {
     if (!ent) {
       ent = {
         entity_key: entityKey,
-        entity_name: entityName || "(ยังไม่ได้ระบุชื่อผู้ใช้/ผู้เช่าช่วง)",
-        entity_user_id: entityUserId,
+        entity_name: canonical.display || entityName || "(ยังไม่ได้ระบุชื่อผู้ใช้/ผู้เช่าช่วง)",
+        entity_user_id: effectiveUserId,
         entity_country: entityCountry,
         entity_address: entityAddress,
-        entity_email: entityEmail,
+        entity_email: effectiveEmail,
         entity_phone: entityPhone,
         entity_payment: entityPayment,
         entity_account_no: entityAccountNo,
+        raw_variants: new Set(entityName && entityName !== canonical.display ? [entityName] : []),
         event_count: 0,
         ips: new Set(),
         letters: new Set(),
@@ -325,13 +394,16 @@ export async function GET() {
       };
       prov.entities.set(entityKey, ent);
     } else {
-      if (!ent.entity_user_id && entityUserId) ent.entity_user_id = entityUserId;
-      if (!ent.entity_country && entityCountry) ent.entity_country = entityCountry;
-      if (!ent.entity_address && entityAddress) ent.entity_address = entityAddress;
-      if (!ent.entity_email && entityEmail) ent.entity_email = entityEmail;
-      if (!ent.entity_phone && entityPhone) ent.entity_phone = entityPhone;
-      if (!ent.entity_payment && entityPayment) ent.entity_payment = entityPayment;
-      if (!ent.entity_account_no && entityAccountNo) ent.entity_account_no = entityAccountNo;
+      ent.entity_user_id = mergeDistinctField(ent.entity_user_id, effectiveUserId);
+      ent.entity_country = mergeDistinctField(ent.entity_country, entityCountry);
+      ent.entity_address = mergeDistinctField(ent.entity_address, entityAddress);
+      ent.entity_email = mergeDistinctField(ent.entity_email, effectiveEmail);
+      ent.entity_phone = mergeDistinctField(ent.entity_phone, entityPhone);
+      ent.entity_payment = mergeDistinctField(ent.entity_payment, entityPayment);
+      ent.entity_account_no = mergeDistinctField(ent.entity_account_no, entityAccountNo);
+      if (entityName && entityName !== ent.entity_name) {
+        ent.raw_variants.add(entityName);
+      }
     }
 
     ent.event_count += 1;
@@ -419,6 +491,7 @@ export async function GET() {
           entity_phone: e.entity_phone,
           entity_payment: e.entity_payment,
           entity_account_no: e.entity_account_no,
+          raw_variants: Array.from(e.raw_variants),
           event_count: e.event_count,
           unique_ips: Array.from(e.ips),
           letters: Array.from(e.letters),

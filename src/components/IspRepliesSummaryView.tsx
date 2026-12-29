@@ -25,6 +25,7 @@ import type {
 } from "@/app/api/intelligence/isp-replies/route";
 import { formatDateTimeDMY } from "@/lib/date-format";
 import CaseIdLinks from "./CaseIdLinks";
+import IspRepliesSlideDeck from "./IspRepliesSlideDeck";
 
 interface ApiKpis {
   total_providers: number;
@@ -547,7 +548,7 @@ export default function IspRepliesSummaryView({ onOpenCaseDossier, onJumpToSearc
                   : "text-emerald-200 hover:bg-[#10285e]"
               }`}
             >
-              <FileText className="w-3.5 h-3.5" /> รายงานผู้บังคับบัญชา
+              <FileText className="w-3.5 h-3.5" /> สไลด์รายงาน ผบ.ชา (ภาพ 70%)
             </button>
           </div>
 
@@ -1044,25 +1045,15 @@ export default function IspRepliesSummaryView({ onOpenCaseDossier, onJumpToSearc
             </table>
           </div>
         </div>
-      ) : (
-        /* ==================== TAB 3: EXECUTIVE BRIEF ==================== */
-        <div className="rounded-xl bg-[#0a1d45] border border-[#1d3a78] p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1d3a78] pb-3">
-            <div>
-              <h3 className="text-base font-extrabold text-[#ffd000]">
-                โครงสร้างบทสรุปสำหรับรายงานผู้บังคับบัญชา
-              </h3>
-              <p className="text-xs text-blue-200">
-                สามารถกดปุ่ม <strong>“คัดลอกสรุปรายงาน”</strong> ด้านบนเพื่อส่งต่อทาง LINE / อีเมล หรือกด{" "}
-                <strong>“พิมพ์ / PDF”</strong> เพื่อแนบแฟ้มคดีได้ทันที
-              </p>
-            </div>
-          </div>
-          <pre className="rounded-xl bg-[#05112b] border border-[#1d3a78] p-4 text-xs sm:text-sm text-slate-100 whitespace-pre-wrap font-sans leading-relaxed overflow-x-auto">
-            {executiveBriefText}
-          </pre>
-        </div>
-      )}
+      ) : kpis ? (
+        /* ==================== TAB 3: VISUAL EXECUTIVE SLIDE DECK (70% VISUAL / 30% TEXT) ==================== */
+        <IspRepliesSlideDeck
+          kpis={kpis}
+          providers={providers}
+          hop2List={hop2List}
+          executiveBriefText={executiveBriefText}
+        />
+      ) : null}
     </div>
   );
 }

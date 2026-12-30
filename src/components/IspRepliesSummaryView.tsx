@@ -18,6 +18,7 @@ import {
   FileText,
   Server,
   UserCheck,
+  Table2,
 } from "lucide-react";
 import type {
   Hop2AccessItem,
@@ -26,6 +27,7 @@ import type {
 import { formatDateTimeDMY } from "@/lib/date-format";
 import CaseIdLinks from "./CaseIdLinks";
 import IspRepliesSlideDeck from "./IspRepliesSlideDeck";
+import Hop2ExcelManagerView from "./Hop2ExcelManagerView";
 
 interface ApiKpis {
   total_providers: number;
@@ -42,6 +44,7 @@ interface ApiKpis {
 }
 
 interface Props {
+  isAdmin?: boolean;
   onOpenCaseDossier?: (caseId: string) => void;
   onJumpToSearch?: (q: string) => void;
 }
@@ -54,14 +57,14 @@ function csvCell(v: unknown): string {
   return `"${String(v ?? "").replace(/"/g, '""')}"`;
 }
 
-export default function IspRepliesSummaryView({ onOpenCaseDossier, onJumpToSearch }: Props) {
+export default function IspRepliesSummaryView({ isAdmin = false, onOpenCaseDossier, onJumpToSearch }: Props) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [kpis, setKpis] = useState<ApiKpis | null>(null);
   const [providers, setProviders] = useState<IspReplyProviderSummary[]>([]);
   const [hop2List, setHop2List] = useState<Hop2AccessItem[]>([]);
 
-  const [subTab, setSubTab] = useState<"providers" | "hop2" | "brief">("providers");
+  const [subTab, setSubTab] = useState<"providers" | "hop2" | "hop2_excel" | "brief">("providers");
   const [search, setSearch] = useState("");
   const [scope, setScope] = useState<"all" | "datacenter" | "has_hop2" | "thai_hop2">("all");
   const [expandedIsps, setExpandedIsps] = useState<Record<string, boolean>>({});
@@ -549,6 +552,17 @@ export default function IspRepliesSummaryView({ onOpenCaseDossier, onJumpToSearc
             </button>
             <button
               type="button"
+              onClick={() => setSubTab("hop2_excel")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${
+                subTab === "hop2_excel"
+                  ? "bg-[#ffd000] text-[#05112b]"
+                  : "text-amber-200 hover:bg-[#10285e]"
+              }`}
+            >
+              <Table2 className="w-3.5 h-3.5" /> จัดการขอข้อมูลต่อ (Excel)
+            </button>
+            <button
+              type="button"
               onClick={() => setSubTab("brief")}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${
                 subTab === "brief"
@@ -560,41 +574,43 @@ export default function IspRepliesSummaryView({ onOpenCaseDossier, onJumpToSearc
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-blue-300 absolute left-2.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="ค้นหา ISP, ผู้เช่าช่วง, IP, Access IP, เลขหนังสือ..."
-                className="pl-8 pr-3 py-1.5 rounded-lg bg-[#05112b] border border-[#244894] text-white text-xs w-64 focus:border-[#ffd000] focus:outline-none"
-              />
+          {subTab !== "hop2_excel" && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-blue-300 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="ค้นหา ISP, ผู้เช่าช่วง, IP, Access IP, เลขหนังสือ..."
+                  className="pl-8 pr-3 py-1.5 rounded-lg bg-[#05112b] border border-[#244894] text-white text-xs w-64 focus:border-[#ffd000] focus:outline-none"
+                />
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {(
+                  [
+                    { id: "all", label: "ทั้งหมด" },
+                    { id: "datacenter", label: "Data Center / IDC" },
+                    { id: "has_hop2", label: "มี Hop-2" },
+                    { id: "thai_hop2", label: "ต้องขอต่อ (ไทย)" },
+                  ] as const
+                ).map((pill) => (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={() => setScope(pill.id)}
+                    className={`px-2.5 py-1 rounded-full border text-[11px] font-semibold ${
+                      scope === pill.id
+                        ? "bg-[#ffd000] border-[#ffd000] text-[#05112b]"
+                        : "bg-[#05112b] border-[#244894] text-blue-200 hover:border-[#ffd000]"
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="flex flex-wrap gap-1">
-              {(
-                [
-                  { id: "all", label: "ทั้งหมด" },
-                  { id: "datacenter", label: "Data Center / IDC" },
-                  { id: "has_hop2", label: "มี Hop-2" },
-                  { id: "thai_hop2", label: "ต้องขอต่อ (ไทย)" },
-                ] as const
-              ).map((pill) => (
-                <button
-                  key={pill.id}
-                  type="button"
-                  onClick={() => setScope(pill.id)}
-                  className={`px-2.5 py-1 rounded-full border text-[11px] font-semibold ${
-                    scope === pill.id
-                      ? "bg-[#ffd000] border-[#ffd000] text-[#05112b]"
-                      : "bg-[#05112b] border-[#244894] text-blue-200 hover:border-[#ffd000]"
-                  }`}
-                >
-                  {pill.label}
-                </button>
-              ))}
-            </div>
-          </div>
+          )}
         </div>
       </div>
 
@@ -1058,8 +1074,15 @@ export default function IspRepliesSummaryView({ onOpenCaseDossier, onJumpToSearc
             </table>
           </div>
         </div>
+      ) : subTab === "hop2_excel" ? (
+        /* ==================== TAB 3: HOP-2 EXCEL MANAGER ==================== */
+        <Hop2ExcelManagerView
+          isAdmin={Boolean(isAdmin)}
+          onOpenCaseDossier={onOpenCaseDossier}
+          onSaved={loadData}
+        />
       ) : kpis ? (
-        /* ==================== TAB 3: VISUAL EXECUTIVE SLIDE DECK (70% VISUAL / 30% TEXT) ==================== */
+        /* ==================== TAB 4: VISUAL EXECUTIVE SLIDE DECK (70% VISUAL / 30% TEXT) ==================== */
         <IspRepliesSlideDeck
           kpis={kpis}
           providers={providers}

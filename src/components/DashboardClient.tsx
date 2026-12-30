@@ -2081,6 +2081,7 @@ export default function DashboardClient({ initialUser }: { initialUser: SessionU
         ) : activeView === "isp_replies" ? (
           <TabErrorBoundary tabName="สรุปผลตอบกลับ ISP">
             <IspRepliesSummaryView
+              isAdmin={user.role === "master_admin"}
               onOpenCaseDossier={(cid) => setDossierModalCaseId(cid)}
               onJumpToSearch={(q) => {
                 setSearch(q);

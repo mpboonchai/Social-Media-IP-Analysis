@@ -228,6 +228,29 @@ CREATE TABLE IF NOT EXISTS subpoena_letters (
   INDEX idx_subpoena_due (due_date)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS hop2_request_tracking (
+  ip_event_id BIGINT UNSIGNED PRIMARY KEY,
+  hop2_unavailable TINYINT(1) NOT NULL DEFAULT 0,
+  hop2_requested TINYINT(1) NOT NULL DEFAULT 0,
+  hop2_replied TINYINT(1) NOT NULL DEFAULT 0,
+  hop2_received TINYINT(1) NOT NULL DEFAULT 0,
+  hop2_no_request_needed TINYINT(1) NOT NULL DEFAULT 0,
+  hop2_letter_number VARCHAR(100) NOT NULL DEFAULT '',
+  hop2_result TEXT NULL,
+  hop2_entity_user_id VARCHAR(250) NOT NULL DEFAULT '',
+  hop2_entity_name VARCHAR(500) NOT NULL DEFAULT '',
+  hop2_entity_country VARCHAR(250) NOT NULL DEFAULT '',
+  hop2_entity_address VARCHAR(2000) NOT NULL DEFAULT '',
+  hop2_entity_email VARCHAR(500) NOT NULL DEFAULT '',
+  hop2_entity_phone VARCHAR(250) NOT NULL DEFAULT '',
+  hop2_entity_payment VARCHAR(1000) NOT NULL DEFAULT '',
+  hop2_entity_account_no VARCHAR(500) NOT NULL DEFAULT '',
+  updated_by VARCHAR(64) NOT NULL DEFAULT '',
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_hop2_flags (hop2_requested, hop2_replied, hop2_received, hop2_unavailable),
+  INDEX idx_hop2_letter (hop2_letter_number)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS isp_contacts (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   provider_code VARCHAR(32) NOT NULL UNIQUE,

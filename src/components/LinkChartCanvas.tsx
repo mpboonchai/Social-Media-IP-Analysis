@@ -25,6 +25,7 @@ import type {
   SharedIpClusterItem,
   SharedIpv6SubnetItem,
 } from "@/app/api/intelligence/cross-case/route";
+import { downloadI2AnxFile } from "@/lib/i2-anx-export";
 
 export type GraphNodeType = "case" | "account" | "ip" | "subnet" | "entity" | "access_ip";
 
@@ -1235,6 +1236,23 @@ export default function LinkChartCanvas({
     img.src = url;
   };
 
+  const handleExportAnx = () => {
+    if (positionedNodes.length === 0) return;
+    const scopeTitle =
+      scope === "entities"
+        ? "แผนผังความเชื่อมโยงตัวตนผู้จดทะเบียน ISP & Access IP ชั้นที่ 2"
+        : scope === "ips"
+        ? "แผนผังความเชื่อมโยง IP ไทยร่วมข้ามคดี"
+        : "แผนผังความเชื่อมโยงเราเตอร์/ซิม IPv6 /64 ร่วม";
+    downloadI2AnxFile({
+      nodes: positionedNodes,
+      edges: graph.edges,
+      scope,
+      scopeTitle,
+      searchFilter: search.trim() || undefined,
+    });
+  };
+
   const styles = lightTheme ? NODE_STYLE_LIGHT : NODE_STYLE_DARK;
 
   return (
@@ -1328,6 +1346,15 @@ export default function LinkChartCanvas({
             >
               {lightTheme ? <Moon className="w-3.5 h-3.5 text-[#ffd000]" /> : <Sun className="w-3.5 h-3.5 text-[#ffd000]" />}
               {lightTheme ? "โหมดมืด" : "โหมดรายงาน (ขาว)"}
+            </button>
+            <button
+              type="button"
+              onClick={handleExportAnx}
+              disabled={positionedNodes.length === 0}
+              className="px-2.5 py-1.5 rounded-lg bg-[#ffd000] hover:bg-[#ffe04d] disabled:opacity-40 text-[#05112b] font-bold flex items-center gap-1 shadow-sm"
+              title="ส่งออกไฟล์ .anx สำหรับเปิดตรงใน IBM i2 Analyst's Notebook (ครบ Entity, Link, Attribute และ Card ตามข้อมูลที่กรอง)"
+            >
+              <Network className="w-3.5 h-3.5" /> ส่งออก .anx (i2)
             </button>
             <button
               type="button"

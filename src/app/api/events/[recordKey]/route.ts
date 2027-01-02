@@ -4,6 +4,7 @@ import { getPool } from "@/db";
 import { getSessionUser } from "@/lib/auth";
 import { hexToBuffer32 } from "@/lib/ip-utils";
 import { invalidateEventsStatsCache } from "@/lib/events-cache";
+import { ensureIpTrackingNoDataColumn } from "@/lib/db-ensure-columns";
 
 export async function PATCH(
   req: NextRequest,
@@ -21,6 +22,7 @@ export async function PATCH(
 
   const body = (await req.json()) as Record<string, unknown>;
   const pool = getPool();
+  await ensureIpTrackingNoDataColumn(pool);
 
   const [rows] = await pool.execute<mysql.RowDataPacket[]>(
     `SELECT id FROM ip_events WHERE record_key = ? LIMIT 1`,
@@ -36,7 +38,7 @@ export async function PATCH(
   const insertVals: (string | number | null)[] = [eventId];
   const updateClauses: string[] = [];
 
-  const boolFields = ["unavailable", "requested", "replied", "received", "no_ip_request_needed"] as const;
+  const boolFields = ["unavailable", "requested", "replied", "received", "no_data_received", "no_ip_request_needed"] as const;
   for (const f of boolFields) {
     if (has(f)) {
       insertCols.push(f);

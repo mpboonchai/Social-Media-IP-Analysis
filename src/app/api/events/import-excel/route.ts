@@ -5,6 +5,7 @@ import { getPool } from "@/db";
 import { getSessionUser } from "@/lib/auth";
 import { hexToBuffer32 } from "@/lib/ip-utils";
 import { invalidateEventsStatsCache } from "@/lib/events-cache";
+import { ensureIpTrackingNoDataColumn } from "@/lib/db-ensure-columns";
 
 function toBoolFlag(v: unknown): number {
   const s = String(v ?? "").trim().toLowerCase();
@@ -82,6 +83,7 @@ export async function POST(req: NextRequest) {
   const cRequested = colOf("ขอข้อมูลแล้ว", "requested");
   const cReplied = colOf("ตอบกลับแล้ว", "replied");
   const cReceived = colOf("ได้รับข้อมูลแล้ว", "received");
+  const cNoDataReceived = colOf("ไม่ได้ข้อมูล", "no_data_received");
   const cNoIpNeeded = colOf("ไม่ต้องขอข้อมูล ip", "ไม่ต้องขอ ip", "no_ip_request_needed");
   const cLetter = colOf("เลขหนังสือ", "letter_number");
   const cResult = colOf("ผลลัพธ์", "ผลลัพธ์ / หมายเหตุ", "result");
@@ -107,6 +109,7 @@ export async function POST(req: NextRequest) {
     requested: number;
     replied: number;
     received: number;
+    no_data_received: number;
     no_ip_request_needed: number;
     letter_number: string;
     result: string;
@@ -140,6 +143,7 @@ export async function POST(req: NextRequest) {
       requested: cRequested ? toBoolFlag(cellText(row.getCell(cRequested))) : 0,
       replied: cReplied ? toBoolFlag(cellText(row.getCell(cReplied))) : 0,
       received: cReceived ? toBoolFlag(cellText(row.getCell(cReceived))) : 0,
+      no_data_received: cNoDataReceived ? toBoolFlag(cellText(row.getCell(cNoDataReceived))) : 0,
       no_ip_request_needed: cNoIpNeeded ? toBoolFlag(cellText(row.getCell(cNoIpNeeded))) : 0,
       letter_number: getStr(cLetter, 100),
       result: cResult ? cellText(row.getCell(cResult)) : "",
@@ -161,7 +165,7 @@ export async function POST(req: NextRequest) {
     };
 
     const hasAnyValue =
-      item.unavailable || item.requested || item.replied || item.received || item.no_ip_request_needed ||
+      item.unavailable || item.requested || item.replied || item.received || item.no_data_received || item.no_ip_request_needed ||
       item.letter_number || item.result || item.entity_user_id || item.entity_name ||
       item.entity_email || item.entity_phone || item.entity_address || item.access_ip;
 
@@ -173,6 +177,7 @@ export async function POST(req: NextRequest) {
   }
 
   const pool = getPool();
+  await ensureIpTrackingNoDataColumn(pool);
   let updatedTotal = 0;
 
   for (let i = 0; i < parsed.length; i += 500) {
@@ -199,6 +204,7 @@ export async function POST(req: NextRequest) {
         item.requested,
         item.replied,
         item.received,
+        item.no_data_received,
         item.no_ip_request_needed,
         item.letter_number,
         item.result || null,
@@ -224,7 +230,7 @@ export async function POST(req: NextRequest) {
     if (values.length) {
       await pool.query(
         `INSERT INTO ip_request_tracking (
-           ip_event_id, unavailable, requested, replied, received, no_ip_request_needed,
+           ip_event_id, unavailable, requested, replied, received, no_data_received, no_ip_request_needed,
            letter_number, result, entity_user_id, entity_name, entity_country, entity_address,
            entity_email, entity_phone, entity_payment, entity_account_no,
            access_service, access_datetime_local, access_ip, access_remote_port,
@@ -235,6 +241,7 @@ export async function POST(req: NextRequest) {
            requested = VALUES(requested),
            replied = VALUES(replied),
            received = VALUES(received),
+           no_data_received = VALUES(no_data_received),
            no_ip_request_needed = VALUES(no_ip_request_needed),
            letter_number = VALUES(letter_number),
            result = VALUES(result),

@@ -5,6 +5,7 @@ import { getSessionUser } from "@/lib/auth";
 import { ipToBuffer } from "@/lib/ip-utils";
 import { getCachedEventStats, setCachedEventStats } from "@/lib/events-cache";
 import { buildIpCategorySqlCondition } from "@/lib/events-query";
+import { ensureIpTrackingNoDataColumn } from "@/lib/db-ensure-columns";
 
 const SORT_COLUMNS: Record<string, string> = {
   id: "e.id",
@@ -255,6 +256,7 @@ export async function GET(req: NextRequest) {
   `;
 
   const pool = getPool();
+  await ensureIpTrackingNoDataColumn(pool);
 
   const recordsSelect = `
     SELECT
@@ -295,6 +297,7 @@ export async function GET(req: NextRequest) {
       COALESCE(t.requested, 0) AS requested,
       COALESCE(t.replied, 0) AS replied,
       COALESCE(t.received, 0) AS received,
+      COALESCE(t.no_data_received, 0) AS no_data_received,
       COALESCE(t.no_ip_request_needed, 0) AS no_ip_request_needed,
       COALESCE(t.letter_number, '') AS letter_number,
       COALESCE(t.result, '') AS result,

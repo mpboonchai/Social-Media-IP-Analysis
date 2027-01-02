@@ -41,6 +41,7 @@ type Hop2BoolField =
   | "hop2_requested"
   | "hop2_replied"
   | "hop2_received"
+  | "hop2_no_data_received"
   | "hop2_no_request_needed";
 
 interface Hop2Draft {
@@ -48,6 +49,7 @@ interface Hop2Draft {
   hop2_requested: boolean;
   hop2_replied: boolean;
   hop2_received: boolean;
+  hop2_no_data_received: boolean;
   hop2_no_request_needed: boolean;
   hop2_letter_number: string;
   hop2_result: string;
@@ -78,6 +80,7 @@ function rowToDraft(r: Hop2TrackingRow): Hop2Draft {
     hop2_requested: Boolean(r.hop2_requested),
     hop2_replied: Boolean(r.hop2_replied),
     hop2_received: Boolean(r.hop2_received),
+    hop2_no_data_received: Boolean(r.hop2_no_data_received),
     hop2_no_request_needed: Boolean(r.hop2_no_request_needed),
     hop2_letter_number: r.hop2_letter_number || "",
     hop2_result: r.hop2_result || "",
@@ -103,7 +106,7 @@ export default function Hop2ExcelManagerView({ isAdmin, onOpenCaseDossier, onSav
 
   const [search, setSearch] = useState("");
   const [filterMode, setFilterMode] = useState<
-    "all" | "thai" | "pending" | "requested" | "received"
+    "all" | "thai" | "pending" | "requested" | "received" | "no_data"
   >("all");
 
   // Bulk bar state
@@ -176,12 +179,13 @@ export default function Hop2ExcelManagerView({ isAdmin, onOpenCaseDossier, onSav
       if (filterMode === "thai" && !r.is_thai_hop2) return false;
       if (
         filterMode === "pending" &&
-        (d.hop2_requested || d.hop2_replied || d.hop2_received || d.hop2_unavailable || d.hop2_no_request_needed)
+        (d.hop2_requested || d.hop2_replied || d.hop2_received || d.hop2_no_data_received || d.hop2_unavailable || d.hop2_no_request_needed)
       ) {
         return false;
       }
-      if (filterMode === "requested" && (!d.hop2_requested || d.hop2_received)) return false;
+      if (filterMode === "requested" && (!d.hop2_requested || d.hop2_received || d.hop2_no_data_received)) return false;
       if (filterMode === "received" && !d.hop2_received && !d.hop2_entity_name.trim()) return false;
+      if (filterMode === "no_data" && !d.hop2_no_data_received) return false;
       if (!q) return true;
       return [
         r.access_ip,
@@ -526,7 +530,7 @@ export default function Hop2ExcelManagerView({ isAdmin, onOpenCaseDossier, onSav
     const headers = [
       "Access IP (Hop-2)", "Access Port", "Access วันเวลา UTC+7", "ISP ปลายทาง (Hop-2)", "ประเทศ (Hop-2)",
       "ISP ต้นทาง (Hop-1)", "IP ต้นทาง", "ผู้เช่าช่วง (Hop-1)", "Case ID", "หมายเดิม",
-      "ขอต่อไม่ได้", "ขอต่อแล้ว", "ตอบกลับแล้ว", "ได้รับแล้ว", "ไม่ต้องขอต่อ",
+      "ขอต่อไม่ได้", "ขอต่อแล้ว", "ตอบกลับแล้ว", "ได้รับแล้ว", "ไม่ได้ข้อมูล", "ไม่ต้องขอต่อ",
       "เลขหนังสือขอต่อ", "ผลลัพธ์/หมายเหตุ (Hop-2)",
       "User ID (Hop-2)", "ชื่อผู้จดทะเบียน (Hop-2)", "ประเทศ (Hop-2)", "ที่อยู่ (Hop-2)",
       "อีเมล (Hop-2)", "เบอร์โทร (Hop-2)", "การชำระเงิน (Hop-2)", "เลขบัญชี (Hop-2)"
@@ -538,7 +542,7 @@ export default function Hop2ExcelManagerView({ isAdmin, onOpenCaseDossier, onSav
         [
           r.access_ip, r.access_remote_port, r.access_datetime_local, r.access_isp || r.access_network, r.access_ip_country,
           r.source_isp, r.source_ip, r.source_entity_name, r.tpo_code || r.inst_id, r.source_letter_number,
-          d.hop2_unavailable ? "1" : "0", d.hop2_requested ? "1" : "0", d.hop2_replied ? "1" : "0", d.hop2_received ? "1" : "0", d.hop2_no_request_needed ? "1" : "0",
+          d.hop2_unavailable ? "1" : "0", d.hop2_requested ? "1" : "0", d.hop2_replied ? "1" : "0", d.hop2_received ? "1" : "0", d.hop2_no_data_received ? "1" : "0", d.hop2_no_request_needed ? "1" : "0",
           d.hop2_letter_number, d.hop2_result,
           d.hop2_entity_user_id, d.hop2_entity_name, d.hop2_entity_country, d.hop2_entity_address,
           d.hop2_entity_email, d.hop2_entity_phone, d.hop2_entity_payment, d.hop2_entity_account_no,
@@ -555,7 +559,7 @@ export default function Hop2ExcelManagerView({ isAdmin, onOpenCaseDossier, onSav
     const headers = [
       "Access IP (Hop-2)", "Access Port", "Access วันเวลา UTC+7", "ISP ปลายทาง (Hop-2)", "ประเทศ (Hop-2)",
       "ISP ต้นทาง (Hop-1)", "IP ต้นทาง", "ผู้เช่าช่วง (Hop-1)", "Case ID", "หมายเดิม",
-      "ขอต่อไม่ได้", "ขอต่อแล้ว", "ตอบกลับแล้ว", "ได้รับแล้ว", "ไม่ต้องขอต่อ",
+      "ขอต่อไม่ได้", "ขอต่อแล้ว", "ตอบกลับแล้ว", "ได้รับแล้ว", "ไม่ได้ข้อมูล", "ไม่ต้องขอต่อ",
       "เลขหนังสือขอต่อ", "ผลลัพธ์/หมายเหตุ (Hop-2)",
       "User ID (Hop-2)", "ชื่อผู้จดทะเบียน (Hop-2)", "ประเทศ (Hop-2)", "ที่อยู่ (Hop-2)",
       "อีเมล (Hop-2)", "เบอร์โทร (Hop-2)", "การชำระเงิน (Hop-2)", "เลขบัญชี (Hop-2)"
@@ -567,7 +571,7 @@ export default function Hop2ExcelManagerView({ isAdmin, onOpenCaseDossier, onSav
         [
           r.access_ip, r.access_remote_port, r.access_datetime_local, r.access_isp || r.access_network, r.access_ip_country,
           r.source_isp, r.source_ip, r.source_entity_name, r.tpo_code || r.inst_id, r.source_letter_number,
-          d.hop2_unavailable ? "ใช่" : "", d.hop2_requested ? "ใช่" : "", d.hop2_replied ? "ใช่" : "", d.hop2_received ? "ใช่" : "", d.hop2_no_request_needed ? "ใช่" : "",
+          d.hop2_unavailable ? "ใช่" : "", d.hop2_requested ? "ใช่" : "", d.hop2_replied ? "ใช่" : "", d.hop2_received ? "ใช่" : "", d.hop2_no_data_received ? "ใช่" : "", d.hop2_no_request_needed ? "ใช่" : "",
           d.hop2_letter_number, d.hop2_result,
           d.hop2_entity_user_id, d.hop2_entity_name, d.hop2_entity_country, d.hop2_entity_address,
           d.hop2_entity_email, d.hop2_entity_phone, d.hop2_entity_payment, d.hop2_entity_account_no,
@@ -804,6 +808,7 @@ export default function Hop2ExcelManagerView({ isAdmin, onOpenCaseDossier, onSav
               { id: "pending", label: "ยังไม่ขอต่อ" },
               { id: "requested", label: "ขอต่อแล้ว/รอผล" },
               { id: "received", label: "ได้รับข้อมูลแล้ว" },
+              { id: "no_data", label: "ไม่ได้ข้อมูล" },
             ] as const
           ).map((f) => (
             <button
@@ -833,6 +838,7 @@ export default function Hop2ExcelManagerView({ isAdmin, onOpenCaseDossier, onSav
               <option value="hop2_requested">ขอต่อแล้ว</option>
               <option value="hop2_replied">ตอบกลับแล้ว</option>
               <option value="hop2_received">ได้รับข้อมูลแล้ว</option>
+              <option value="hop2_no_data_received">ไม่ได้ข้อมูล</option>
               <option value="hop2_unavailable">ขอต่อไม่ได้</option>
               <option value="hop2_no_request_needed">ไม่ต้องขอต่อ</option>
             </select>
@@ -907,11 +913,12 @@ export default function Hop2ExcelManagerView({ isAdmin, onOpenCaseDossier, onSav
                 <th className="px-2.5 py-2.5 border-r border-[#1a346e] min-w-[155px]">ISP ต้นทาง / IP (Hop-1)</th>
                 <th className="px-2.5 py-2.5 border-r border-[#1a346e] min-w-[180px]">ผู้เช่าช่วง (Hop-1)</th>
                 <th className="px-2.5 py-2.5 border-r border-[#1a346e] min-w-[120px]">Case ID</th>
-                {/* 5 Status Checkboxes */}
+                {/* 6 Status Checkboxes */}
                 <th className="px-2 py-2.5 border-r border-[#1a346e] text-center text-rose-300">ขอต่อไม่ได้</th>
                 <th className="px-2 py-2.5 border-r border-[#1a346e] text-center text-[#ffd000]">ขอต่อแล้ว</th>
                 <th className="px-2 py-2.5 border-r border-[#1a346e] text-center text-sky-300">ตอบกลับแล้ว</th>
                 <th className="px-2 py-2.5 border-r border-[#1a346e] text-center text-emerald-300">ได้รับแล้ว</th>
+                <th className="px-2 py-2.5 border-r border-[#1a346e] text-center text-orange-300">ไม่ได้ข้อมูล</th>
                 <th className="px-2 py-2.5 border-r border-[#1a346e] text-center text-teal-300">ไม่ต้องขอต่อ</th>
                 {/* 10 Editable Excel Text Columns */}
                 <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-amber-950/35 text-amber-200 min-w-[190px]">เลขหนังสือขอต่อ</th>
@@ -929,13 +936,13 @@ export default function Hop2ExcelManagerView({ isAdmin, onOpenCaseDossier, onSav
             <tbody className="divide-y divide-[#163066]">
               {loading ? (
                 <tr>
-                  <td colSpan={isAdmin ? 23 : 22} className="py-10 text-center text-blue-200">
+                  <td colSpan={isAdmin ? 24 : 23} className="py-10 text-center text-blue-200">
                     กำลังโหลดรายการ Access IP ขั้นที่ 2...
                   </td>
                 </tr>
               ) : filteredRecords.length === 0 ? (
                 <tr>
-                  <td colSpan={isAdmin ? 23 : 22} className="py-10 text-center text-blue-300">
+                  <td colSpan={isAdmin ? 24 : 23} className="py-10 text-center text-blue-300">
                     ไม่พบรายการ Access IP ขั้นที่ 2 ตามเงื่อนไขที่กรอง (กรอก Access IP ในแท็บจัดการแบบ Excel ก่อน รายการจะมาแสดงที่นี่อัตโนมัติ)
                   </td>
                 </tr>
@@ -1025,6 +1032,7 @@ export default function Hop2ExcelManagerView({ isAdmin, onOpenCaseDossier, onSav
                           "hop2_requested",
                           "hop2_replied",
                           "hop2_received",
+                          "hop2_no_data_received",
                           "hop2_no_request_needed",
                         ] as const
                       ).map((field) => (

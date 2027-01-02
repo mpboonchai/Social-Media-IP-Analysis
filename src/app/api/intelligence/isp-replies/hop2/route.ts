@@ -32,6 +32,7 @@ export interface Hop2TrackingRow {
   hop2_requested: number;
   hop2_replied: number;
   hop2_received: number;
+  hop2_no_data_received: number;
   hop2_no_request_needed: number;
   hop2_letter_number: string;
   hop2_result: string;
@@ -47,10 +48,10 @@ export interface Hop2TrackingRow {
   updated_at: string;
 }
 
-const gHop2 = globalThis as unknown as { __hop2TableReady?: boolean };
+const gHop2 = globalThis as unknown as { __hop2TableReadyV2?: boolean };
 
 async function ensureHop2Table(pool: mysql.Pool): Promise<void> {
-  if (gHop2.__hop2TableReady) return;
+  if (gHop2.__hop2TableReadyV2) return;
   await pool.query(`
     CREATE TABLE IF NOT EXISTS hop2_request_tracking (
       ip_event_id BIGINT UNSIGNED PRIMARY KEY,
@@ -58,6 +59,7 @@ async function ensureHop2Table(pool: mysql.Pool): Promise<void> {
       hop2_requested TINYINT(1) NOT NULL DEFAULT 0,
       hop2_replied TINYINT(1) NOT NULL DEFAULT 0,
       hop2_received TINYINT(1) NOT NULL DEFAULT 0,
+      hop2_no_data_received TINYINT(1) NOT NULL DEFAULT 0,
       hop2_no_request_needed TINYINT(1) NOT NULL DEFAULT 0,
       hop2_letter_number VARCHAR(100) NOT NULL DEFAULT '',
       hop2_result TEXT NULL,
@@ -75,7 +77,20 @@ async function ensureHop2Table(pool: mysql.Pool): Promise<void> {
       INDEX idx_hop2_letter (hop2_letter_number)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
-  gHop2.__hop2TableReady = true;
+  try {
+    await pool.query(
+      `ALTER TABLE hop2_request_tracking
+       ADD COLUMN hop2_no_data_received TINYINT(1) NOT NULL DEFAULT 0 AFTER hop2_received`
+    );
+  } catch (err: unknown) {
+    const e = err as { errno?: number; code?: string; message?: string };
+    const isDup =
+      e?.errno === 1060 ||
+      e?.code === "ER_DUP_FIELDNAME" ||
+      String(e?.message || "").toLowerCase().includes("duplicate column");
+    if (!isDup) throw err;
+  }
+  gHop2.__hop2TableReadyV2 = true;
 }
 
 function isThaiHop2Row(country: string, net: string, isp: string): boolean {
@@ -121,6 +136,7 @@ export async function GET() {
        COALESCE(h2.hop2_requested, 0) AS hop2_requested,
        COALESCE(h2.hop2_replied, 0) AS hop2_replied,
        COALESCE(h2.hop2_received, 0) AS hop2_received,
+       COALESCE(h2.hop2_no_data_received, 0) AS hop2_no_data_received,
        COALESCE(h2.hop2_no_request_needed, 0) AS hop2_no_request_needed,
        COALESCE(h2.hop2_letter_number, '') AS hop2_letter_number,
        COALESCE(h2.hop2_result, '') AS hop2_result,
@@ -172,6 +188,7 @@ export async function GET() {
         hop2_requested: Number(r.hop2_requested || 0),
         hop2_replied: Number(r.hop2_replied || 0),
         hop2_received: Number(r.hop2_received || 0),
+        hop2_no_data_received: Number(r.hop2_no_data_received || 0),
         hop2_no_request_needed: Number(r.hop2_no_request_needed || 0),
         hop2_letter_number: String(r.hop2_letter_number || ""),
         hop2_result: String(r.hop2_result || ""),
@@ -204,6 +221,7 @@ interface Hop2BulkUpdate {
   hop2_requested?: boolean;
   hop2_replied?: boolean;
   hop2_received?: boolean;
+  hop2_no_data_received?: boolean;
   hop2_no_request_needed?: boolean;
   hop2_letter_number?: string;
   hop2_result?: string;
@@ -253,6 +271,7 @@ export async function PATCH(req: NextRequest) {
     "hop2_requested",
     "hop2_replied",
     "hop2_received",
+    "hop2_no_data_received",
     "hop2_no_request_needed",
   ] as const;
   const strCols: Array<[string, number]> = [

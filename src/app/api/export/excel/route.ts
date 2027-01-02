@@ -7,6 +7,7 @@ import { getSessionUser } from "@/lib/auth";
 import { buildFullEventWhereFromSearchParams } from "@/lib/events-query";
 import { getCaseWindowHighlight, isTrueDtacOver20dResult } from "@/lib/date-format";
 import { resolveIpCategoryMeta } from "@/lib/ip-category";
+import { ensureIpTrackingNoDataColumn } from "@/lib/db-ensure-columns";
 
 export const maxDuration = 60;
 
@@ -14,6 +15,7 @@ function computeStatusLabel(r: Record<string, unknown>): string {
   if (Number(r.no_ip_data)) return "ไม่มีข้อมูล IP";
   if (Number(r.unavailable)) return "ขอข้อมูลไม่ได้";
   if (Number(r.received)) return "ได้รับข้อมูลแล้ว";
+  if (Number(r.no_data_received)) return "ไม่ได้ข้อมูล";
   if (Number(r.no_ip_request_needed)) return "ไม่ต้องขอข้อมูล IP";
   if (Number(r.replied)) return "ตอบกลับแล้ว";
   if (Number(r.requested)) return "ขอข้อมูลแล้ว";
@@ -66,6 +68,7 @@ const IP_EVENT_COLUMNS: Partial<ExcelJS.Column>[] = [
   { header: "ขอข้อมูลแล้ว", key: "requested", width: 12 },
   { header: "ตอบกลับแล้ว", key: "replied", width: 12 },
   { header: "ได้รับข้อมูลแล้ว", key: "received", width: 14 },
+  { header: "ไม่ได้ข้อมูล", key: "no_data_received", width: 13 },
   { header: "ไม่ต้องขอข้อมูล IP", key: "no_ip_request_needed", width: 16 },
   { header: "สถานะการขอข้อมูล", key: "status_label", width: 18 },
   { header: "เลขหนังสือ", key: "letter_number", width: 22 },
@@ -101,6 +104,7 @@ export async function GET(req: NextRequest) {
   const isFiltered = baseConds.length > 0;
 
   const pool = getPool();
+  await ensureIpTrackingNoDataColumn(pool);
   const pass = new PassThrough();
 
   const webStream = new ReadableStream<Uint8Array>({
@@ -227,6 +231,7 @@ export async function GET(req: NextRequest) {
                COALESCE(t.requested, 0) AS requested,
                COALESCE(t.replied, 0) AS replied,
                COALESCE(t.received, 0) AS received,
+               COALESCE(t.no_data_received, 0) AS no_data_received,
                COALESCE(t.no_ip_request_needed, 0) AS no_ip_request_needed,
                COALESCE(t.letter_number, '') AS letter_number,
                COALESCE(t.result, '') AS result,

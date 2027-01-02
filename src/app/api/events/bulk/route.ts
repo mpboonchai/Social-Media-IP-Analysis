@@ -4,6 +4,7 @@ import { getPool } from "@/db";
 import { getSessionUser } from "@/lib/auth";
 import { hexToBuffer32 } from "@/lib/ip-utils";
 import { invalidateEventsStatsCache } from "@/lib/events-cache";
+import { ensureIpTrackingNoDataColumn } from "@/lib/db-ensure-columns";
 
 interface BulkRowUpdate {
   record_key: string;
@@ -11,6 +12,7 @@ interface BulkRowUpdate {
   requested?: boolean;
   replied?: boolean;
   received?: boolean;
+  no_data_received?: boolean;
   no_ip_request_needed?: boolean;
   letter_number?: string;
   result?: string;
@@ -43,6 +45,7 @@ export async function PATCH(req: NextRequest) {
   }
 
   const pool = getPool();
+  await ensureIpTrackingNoDataColumn(pool);
   const keyBufs = updates
     .map((u) => hexToBuffer32(u.record_key))
     .filter((b): b is Buffer => b !== null);
@@ -62,7 +65,7 @@ export async function PATCH(req: NextRequest) {
 
   const has = (obj: object, k: string) => Object.prototype.hasOwnProperty.call(obj, k);
 
-  const boolCols = ["unavailable", "requested", "replied", "received", "no_ip_request_needed"] as const;
+  const boolCols = ["unavailable", "requested", "replied", "received", "no_data_received", "no_ip_request_needed"] as const;
   const strCols: Array<[string, number]> = [
     ["letter_number", 100],
     ["entity_user_id", 250],

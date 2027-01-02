@@ -46,6 +46,7 @@ export interface ExcelEventRow {
   requested: number;
   replied: number;
   received: number;
+  no_data_received?: number;
   no_ip_request_needed: number;
   letter_number: string;
   result: string;
@@ -93,6 +94,7 @@ interface RowDraft {
   requested: boolean;
   replied: boolean;
   received: boolean;
+  no_data_received: boolean;
   no_ip_request_needed: boolean;
   letter_number: string;
   result: string;
@@ -182,7 +184,7 @@ export default function ExcelManagerView({
   const [fieldHistory, setFieldHistory] = useState<Partial<Record<AutocompleteField, string[]>>>({});
 
   const [bulkStatus, setBulkStatus] = useState<
-    "" | "requested" | "replied" | "received" | "unavailable" | "no_ip_request_needed"
+    "" | "requested" | "replied" | "received" | "no_data_received" | "unavailable" | "no_ip_request_needed"
   >("");
   const [bulkLetter, setBulkLetter] = useState("");
   const [bulkResult, setBulkResult] = useState("");
@@ -365,6 +367,7 @@ export default function ExcelManagerView({
           requested: Boolean(destRow.requested),
           replied: Boolean(destRow.replied),
           received: Boolean(destRow.received),
+          no_data_received: Boolean(destRow.no_data_received),
           no_ip_request_needed: Boolean(destRow.no_ip_request_needed),
           letter_number: destRow.letter_number || "",
           result: destRow.result || "",
@@ -447,6 +450,7 @@ export default function ExcelManagerView({
           requested: Boolean(row.requested),
           replied: Boolean(row.replied),
           received: Boolean(row.received),
+          no_data_received: Boolean(row.no_data_received),
           no_ip_request_needed: Boolean(row.no_ip_request_needed),
           letter_number: row.letter_number || "",
           result: row.result || "",
@@ -501,6 +505,7 @@ export default function ExcelManagerView({
           requested: Boolean(row.requested),
           replied: Boolean(row.replied),
           received: Boolean(row.received),
+          no_data_received: Boolean(row.no_data_received),
           no_ip_request_needed: Boolean(row.no_ip_request_needed),
           letter_number: row.letter_number || "",
           result: row.result || "",
@@ -694,6 +699,7 @@ export default function ExcelManagerView({
       requested: Boolean(row.requested),
       replied: Boolean(row.replied),
       received: Boolean(row.received),
+      no_data_received: Boolean(row.no_data_received),
       no_ip_request_needed: Boolean(row.no_ip_request_needed),
       letter_number: row.letter_number || "",
       result: row.result || "",
@@ -806,7 +812,7 @@ export default function ExcelManagerView({
       "record_key", "เวลา UTC+7", "เวลา UTC", "แพลตฟอร์ม", "IT No.", "Target ID", "INST ID", "TPO code",
       "เคส Scammer", "วันที่รับแจ้ง", "ทีม", "บัญชี", "ประเภท Meta", "Page Admin", "IP", "Port", "IP Type",
       "กลุ่มประเภท IP", "เครือข่าย", "Owner", "ประเทศ", "From IP", "To IP", "Source ZIP", "Source PDF",
-      "ขอไม่ได้", "ขอแล้ว", "ตอบกลับ", "ได้รับ", "ไม่ต้องขอ", "เลขหนังสือ", "ผลลัพธ์",
+      "ขอไม่ได้", "ขอแล้ว", "ตอบกลับ", "ได้รับ", "ไม่ได้ข้อมูล", "ไม่ต้องขอ", "เลขหนังสือ", "ผลลัพธ์",
       "User ID (Entity)", "ชื่อผู้จดทะเบียน", "ประเทศผู้จดทะเบียน", "ที่อยู่", "อีเมล", "เบอร์โทร",
       "การชำระเงิน (Payment)", "เลขที่บัญชี (Account No.)",
       "Access Service", "Access วันเวลา (UTC+7)", "Access IP", "Access Port",
@@ -829,7 +835,7 @@ export default function ExcelManagerView({
           r.scammer_case || "", r.reported_date || "", r.team || "", r.account, r.meta_account_type || "", r.page_admin || "",
           r.ip || "", r.port ?? "", r.ip_type || "", catMeta.exportLabel, r.network || "", r.owner || "", r.country || "", r.from_ip || "", r.to_ip || "",
           r.source_zip || "", r.source_pdf || "",
-          d.unavailable ? "1" : "0", d.requested ? "1" : "0", d.replied ? "1" : "0", d.received ? "1" : "0", d.no_ip_request_needed ? "1" : "0",
+          d.unavailable ? "1" : "0", d.requested ? "1" : "0", d.replied ? "1" : "0", d.received ? "1" : "0", d.no_data_received ? "1" : "0", d.no_ip_request_needed ? "1" : "0",
           d.letter_number, d.result,
           d.entity_user_id, d.entity_name, d.entity_country, d.entity_address, d.entity_email, d.entity_phone,
           d.entity_payment, d.entity_account_no,
@@ -1004,6 +1010,7 @@ export default function ExcelManagerView({
             <option value="requested">ติ๊ก: ขอข้อมูลแล้ว</option>
             <option value="replied">ติ๊ก: ตอบกลับแล้ว</option>
             <option value="received">ติ๊ก: ได้รับข้อมูลแล้ว</option>
+            <option value="no_data_received">ติ๊ก: ไม่ได้ข้อมูล</option>
             <option value="unavailable">ติ๊ก: ขอข้อมูลไม่ได้</option>
             <option value="no_ip_request_needed">ติ๊ก: ไม่ต้องขอ IP</option>
           </select>
@@ -1195,6 +1202,7 @@ export default function ExcelManagerView({
                 <th className="px-2 py-2.5 border-r border-[#1a346e] text-center text-[#ffd000]">ขอข้อมูลแล้ว</th>
                 <th className="px-2 py-2.5 border-r border-[#1a346e] text-center text-sky-300">ตอบกลับแล้ว</th>
                 <th className="px-2 py-2.5 border-r border-[#1a346e] text-center text-emerald-300">ได้รับข้อมูลแล้ว</th>
+                <th className="px-2 py-2.5 border-r border-[#1a346e] text-center text-orange-300">ไม่ได้ข้อมูล</th>
                 <th className="px-2 py-2.5 border-r border-[#1a346e] text-center text-teal-300">ไม่ต้องขอข้อมูล IP</th>
                 <th className="px-2.5 py-2.5 border-r border-[#1a346e] min-w-[190px]">
                   <div className="inline-flex items-center gap-1">
@@ -1350,7 +1358,7 @@ export default function ExcelManagerView({
                         className="accent-slate-400 w-3.5 h-3.5"
                       />
                     </td>
-                    {(["unavailable", "requested", "replied", "received", "no_ip_request_needed"] as const).map((field) => (
+                    {(["unavailable", "requested", "replied", "received", "no_data_received", "no_ip_request_needed"] as const).map((field) => (
                       <td key={field} className="px-2 py-1.5 border-r border-[#163066] text-center">
                         <input
                           type="checkbox"

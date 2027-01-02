@@ -14,7 +14,7 @@ export interface I2AnxExportOptions {
 }
 
 /**
- * Strip illegal XML 1.0 control chars and escape XML special characters.
+ * Strip illegal XML 1.0 control chars and escape XML special characters for attributes.
  */
 function xmlEsc(v: unknown): string {
   return String(v ?? "")
@@ -23,7 +23,8 @@ function xmlEsc(v: unknown): string {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
+    .replace(/'/g, "&apos;")
+    .replace(/\r\n|\r|\n/g, "&#10;");
 }
 
 /**
@@ -289,13 +290,13 @@ export function buildI2AnxXml(options: I2AnxExportOptions): string {
 
   const parts: string[] = [];
   parts.push(`<?xml version="1.0" encoding="utf-8"?>`);
-  parts.push(`<Chart IdReferenceLinking="false" Rigorous="false">`);
+  parts.push(`<Chart IdReferenceLinking="false">`);
 
   // 1. AttributeClassCollection
   parts.push(`  <AttributeClassCollection>`);
   for (const attr of ATTRIBUTE_CLASS_DEFS) {
     parts.push(
-      `    <AttributeClass Name="${xmlEsc(attr.name)}" Type="${attr.type}" Visible="false" ShowName="true" ShowValue="true" />`
+      `    <AttributeClass Name="${xmlEsc(attr.name)}" Type="${attr.type}" ShowName="false" ShowValue="false" />`
     );
   }
   parts.push(`  </AttributeClassCollection>`);
@@ -304,7 +305,7 @@ export function buildI2AnxXml(options: I2AnxExportOptions): string {
   parts.push(`  <EntityTypeCollection>`);
   for (const et of ENTITY_TYPE_DEFS) {
     parts.push(
-      `    <EntityType Name="${xmlEsc(et.name)}" IconFile="${xmlEsc(et.iconFile)}" Colour="${hexToOleColor(et.colorHex)}" />`
+      `    <EntityType Name="${xmlEsc(et.name)}" Colour="${hexToOleColor(et.colorHex)}" IconFile="${xmlEsc(et.iconFile)}" />`
     );
   }
   parts.push(`  </EntityTypeCollection>`);
@@ -349,11 +350,7 @@ export function buildI2AnxXml(options: I2AnxExportOptions): string {
       `        <Entity EntityId="${xmlEsc(entityId)}" Identity="${xmlEsc(identity)}">`
     );
     parts.push(`          <Icon>`);
-    parts.push(
-      `            <IconStyle Type="${xmlEsc(typeMeta.entityType)}" FrameColour="${hexToOleColor(
-        typeMeta.colorHex
-      )}" />`
-    );
+    parts.push(`            <IconStyle Type="${xmlEsc(typeMeta.entityType)}" />`);
     parts.push(`          </Icon>`);
     parts.push(`        </Entity>`);
     parts.push(`      </End>`);
@@ -370,15 +367,15 @@ export function buildI2AnxXml(options: I2AnxExportOptions): string {
       parts.push(`      </AttributeCollection>`);
     }
 
-    // Cards
+    // Cards (ANX 7.xsd: Text is an attribute on <Card>, not a child element)
     parts.push(`      <CardCollection>`);
     parts.push(
       `        <Card Summary="${xmlEsc(`ข้อมูลสืบสวน: ${node.label}`)}" SourceType="${xmlEsc(
         sourceType
-      )}" SourceReference="${xmlEsc(sourceRef)}" DateTime="${exportedAtIso}" DateSet="true" TimeSet="true">`
+      )}" SourceReference="${xmlEsc(sourceRef)}" DateTime="${exportedAtIso}" DateSet="true" TimeSet="true" Text="${xmlEsc(
+        summaryText
+      )}" />`
     );
-    parts.push(`          <Text>${xmlEsc(summaryText)}</Text>`);
-    parts.push(`        </Card>`);
 
     // Card 2: Activity timestamps (UTC+7) if present
     const datetimes = (node.meta?.datetimes || []).filter(Boolean);
@@ -393,10 +390,8 @@ export function buildI2AnxXml(options: I2AnxExportOptions): string {
           `บันทึกวันเวลาใช้งาน (${datetimes.length} รายการ)`
         )}" SourceType="${xmlEsc(sourceType)}" SourceReference="${xmlEsc(
           sourceRef
-        )}" DateTime="${xmlEsc(cardDt)}" DateSet="true" TimeSet="true">`
+        )}" DateTime="${xmlEsc(cardDt)}" DateSet="true" TimeSet="true" Text="${xmlEsc(dtText)}" />`
       );
-      parts.push(`          <Text>${xmlEsc(dtText)}</Text>`);
-      parts.push(`        </Card>`);
     }
 
     parts.push(`      </CardCollection>`);
@@ -412,7 +407,6 @@ export function buildI2AnxXml(options: I2AnxExportOptions): string {
 
     const lt = LINK_TYPE_MAP[edge.kind] || LINK_TYPE_MAP.account_ip;
     const linkLabel = edge.label || lt.defaultLabel;
-    const lineWidth = edge.weight && edge.weight >= 10 ? 3 : 2;
     const srcNode = nodeLookup.get(edge.source);
     const tgtNode = nodeLookup.get(edge.target);
     const linkCardText = [
@@ -433,7 +427,7 @@ export function buildI2AnxXml(options: I2AnxExportOptions): string {
     parts.push(
       `        <LinkStyle Type="${xmlEsc(lt.name)}" ArrowStyle="ArrowOnHead" Strength="${
         lt.strength
-      }" LineWidth="${lineWidth}" Colour="${hexToOleColor(lt.colorHex)}" />`
+      }" />`
     );
     parts.push(`      </Link>`);
     parts.push(`      <AttributeCollection>`);
@@ -448,10 +442,10 @@ export function buildI2AnxXml(options: I2AnxExportOptions): string {
     parts.push(
       `        <Card Summary="${xmlEsc(`ความเชื่อมโยง: ${linkLabel}`)}" SourceType="${xmlEsc(
         sourceType
-      )}" SourceReference="${xmlEsc(scopeTitle)}" DateTime="${exportedAtIso}" DateSet="true" TimeSet="true">`
+      )}" SourceReference="${xmlEsc(scopeTitle)}" DateTime="${exportedAtIso}" DateSet="true" TimeSet="true" Text="${xmlEsc(
+        linkCardText
+      )}" />`
     );
-    parts.push(`          <Text>${xmlEsc(linkCardText)}</Text>`);
-    parts.push(`        </Card>`);
     parts.push(`      </CardCollection>`);
     parts.push(`    </ChartItem>`);
   }

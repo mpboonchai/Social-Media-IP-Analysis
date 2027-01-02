@@ -7,6 +7,7 @@ import SubpoenaBatchModal from "./SubpoenaBatchModal";
 import CaseIdLinks from "./CaseIdLinks";
 import { formatDateDMY, formatDateTimeDMY, getCaseWindowHighlight, isTrueDtacOver20dResult } from "@/lib/date-format";
 import { resolveIpCategoryMeta } from "@/lib/ip-category";
+import { computeTextareaRows, formatTsvCell, parseExcelTsv, shouldHandleAsMatrixPaste } from "@/lib/excel-tsv";
 
 export interface ExcelEventRow {
   record_key: string;
@@ -294,7 +295,7 @@ export default function ExcelManagerView({
     };
   }, [activeSuggest]);
 
-  function openSuggestForInput(row: ExcelEventRow, field: AutocompleteField, el: HTMLInputElement, val: string) {
+  function openSuggestForInput(row: ExcelEventRow, field: AutocompleteField, el: HTMLElement, val: string) {
     if (!val.trim()) {
       setActiveSuggest(null);
       return;
@@ -424,7 +425,7 @@ export default function ExcelManagerView({
       const cols: string[] = [];
       for (let cc = normRange.c1; cc <= normRange.c2; cc++) {
         const field = AUTOCOMPLETE_FIELDS[cc];
-        cols.push(getCellValue(row, field).replace(/[\t\r\n]+/g, " "));
+        cols.push(formatTsvCell(getCellValue(row, field)));
       }
       lines.push(cols.join("\t"));
     }
@@ -478,11 +479,7 @@ export default function ExcelManagerView({
 
   function pasteTsvAt(rawText: string, anchorRow: number, anchorCol: number) {
     if (!isAdmin || !rawText) return;
-    const rawRows = rawText.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
-    if (rawRows.length > 1 && rawRows[rawRows.length - 1] === "") {
-      rawRows.pop();
-    }
-    const matrix = rawRows.map((line) => line.split("\t"));
+    const matrix = parseExcelTsv(rawText);
     if (!matrix.length) return;
 
     const isSingleVal = matrix.length === 1 && matrix[0].length === 1;
@@ -547,17 +544,17 @@ export default function ExcelManagerView({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!isMultiSelected) return;
+      const activeEl = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
+      const isTextControl = activeEl?.tagName === "INPUT" || activeEl?.tagName === "TEXTAREA";
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") {
-        const activeEl = document.activeElement as HTMLInputElement | null;
-        if (activeEl?.tagName === "INPUT" && activeEl.selectionStart !== activeEl.selectionEnd) {
+        if (isTextControl && activeEl.selectionStart !== activeEl.selectionEnd) {
           return;
         }
         e.preventDefault();
         copySelectedRange();
       } else if (e.key === "Delete" || e.key === "Backspace") {
-        const activeEl = document.activeElement as HTMLInputElement | null;
-        if (activeEl?.tagName === "INPUT") {
-          // Only clear range when user isn't editing a single character inside an input
+        if (isTextControl) {
+          // Only clear range when user isn't editing a single character inside an input/textarea
           if (activeEl.selectionStart === activeEl.selectionEnd && normRange && normRange.count > 1) {
             e.preventDefault();
             clearSelectedRange();
@@ -614,7 +611,7 @@ export default function ExcelManagerView({
 
     return (
       <td
-        className={`relative ${tdClassName} ${selCls} select-none`}
+        className={`relative align-top ${tdClassName} ${selCls} select-none`}
         onMouseEnter={() => {
           if (isDraggingFill) {
             setFillEndRow(rowIdx);
@@ -623,8 +620,8 @@ export default function ExcelManagerView({
           }
         }}
       >
-        <input
-          type="text"
+        <textarea
+          rows={computeTextareaRows(value)}
           autoComplete="off"
           disabled={!isAdmin}
           value={value}
@@ -653,20 +650,26 @@ export default function ExcelManagerView({
           onPaste={(e) => {
             if (!isAdmin) return;
             const clip = e.clipboardData?.getData("text/plain") ?? "";
-            const isMatrix = clip.includes("\t") || clip.includes("\n");
-            if (isMatrix || (normRange && normRange.count > 1)) {
+            if (shouldHandleAsMatrixPaste(clip, Boolean(normRange && normRange.count > 1))) {
               e.preventDefault();
               const anchorR = normRange ? normRange.r1 : rowIdx;
               const anchorC = normRange ? normRange.c1 : colIdx;
               pasteTsvAt(clip, anchorR, anchorC);
             }
+            // Otherwise let native textarea paste keep multi-line text inside this single cell
           }}
           onKeyDown={(e) => {
-            if (e.key === "Escape") setActiveSuggest(null);
+            if (e.key === "Escape") {
+              setActiveSuggest(null);
+            } else if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              setActiveSuggest(null);
+              e.currentTarget.blur();
+            }
           }}
           onBlur={() => setActiveSuggest(null)}
           placeholder={placeholder}
-          className={inputClassName}
+          className={`${inputClassName} block resize-y leading-snug min-h-[28px] whitespace-pre-wrap break-words`}
         />
         {isBottomRight && (
           <div
@@ -820,18 +823,22 @@ export default function ExcelManagerView({
         owner: r.owner,
         ip_type: r.ip_type,
       });
-      lines.push([
-        r.record_key, r.local_time || "", r.utc_at || "", r.platform, r.it_no || "", r.target_id || "", r.inst_id || "", r.tpo_code || "",
-        r.scammer_case || "", r.reported_date || "", r.team || "", r.account, r.meta_account_type || "", r.page_admin || "",
-        r.ip || "", r.port ?? "", r.ip_type || "", catMeta.exportLabel, r.network || "", r.owner || "", r.country || "", r.from_ip || "", r.to_ip || "",
-        r.source_zip || "", r.source_pdf || "",
-        d.unavailable ? "1" : "0", d.requested ? "1" : "0", d.replied ? "1" : "0", d.received ? "1" : "0", d.no_ip_request_needed ? "1" : "0",
-        d.letter_number, d.result,
-        d.entity_user_id, d.entity_name, d.entity_country, d.entity_address, d.entity_email, d.entity_phone,
-        d.entity_payment, d.entity_account_no,
-        d.access_service, d.access_datetime_local, d.access_ip, d.access_remote_port,
-        d.access_ip_country, d.access_network, d.access_isp
-      ].join("\t"));
+      lines.push(
+        [
+          r.record_key, r.local_time || "", r.utc_at || "", r.platform, r.it_no || "", r.target_id || "", r.inst_id || "", r.tpo_code || "",
+          r.scammer_case || "", r.reported_date || "", r.team || "", r.account, r.meta_account_type || "", r.page_admin || "",
+          r.ip || "", r.port ?? "", r.ip_type || "", catMeta.exportLabel, r.network || "", r.owner || "", r.country || "", r.from_ip || "", r.to_ip || "",
+          r.source_zip || "", r.source_pdf || "",
+          d.unavailable ? "1" : "0", d.requested ? "1" : "0", d.replied ? "1" : "0", d.received ? "1" : "0", d.no_ip_request_needed ? "1" : "0",
+          d.letter_number, d.result,
+          d.entity_user_id, d.entity_name, d.entity_country, d.entity_address, d.entity_email, d.entity_phone,
+          d.entity_payment, d.entity_account_no,
+          d.access_service, d.access_datetime_local, d.access_ip, d.access_remote_port,
+          d.access_ip_country, d.access_network, d.access_isp,
+        ]
+          .map((v) => formatTsvCell(String(v ?? "")))
+          .join("\t")
+      );
     }
     navigator.clipboard.writeText(lines.join("\n"));
     setStatusMsg(`คัดลอก ${records.length} แถว (ครบทุกคอลัมน์) แล้ว — กด Ctrl+V วางลง Microsoft Excel ได้ทันที!`);
@@ -1189,30 +1196,30 @@ export default function ExcelManagerView({
                 <th className="px-2 py-2.5 border-r border-[#1a346e] text-center text-sky-300">ตอบกลับแล้ว</th>
                 <th className="px-2 py-2.5 border-r border-[#1a346e] text-center text-emerald-300">ได้รับข้อมูลแล้ว</th>
                 <th className="px-2 py-2.5 border-r border-[#1a346e] text-center text-teal-300">ไม่ต้องขอข้อมูล IP</th>
-                <th className="px-2.5 py-2.5 border-r border-[#1a346e] min-w-[140px]">
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] min-w-[190px]">
                   <div className="inline-flex items-center gap-1">
                     <span>เลขหนังสือ</span>
                     <ColumnFilterPopover columnKey="letter" title="เลขหนังสือ" options={opts.letter} selected={colFilters.letter} onApply={(v) => onColFilterChange("letter", v)} />
                   </div>
                 </th>
-                <th className="px-2.5 py-2.5 border-r border-[#1a346e] min-w-[180px]">ผลลัพธ์ / หมายเหตุ</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] min-w-[260px]">ผลลัพธ์ / หมายเหตุ</th>
                 {/* ข้อมูลตัวตนผู้จดทะเบียนที่ได้รับตอบกลับ (Entity) */}
-                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[140px]">User ID / เลขประจำตัว</th>
-                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[170px]">ชื่อผู้จดทะเบียน / Entity</th>
-                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[120px]">ประเทศผู้จดทะเบียน</th>
-                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[220px]">ที่อยู่ผู้จดทะเบียน</th>
-                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[170px]">อีเมล</th>
-                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[130px]">เบอร์โทร</th>
-                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[160px]">การชำระเงิน (Payment)</th>
-                <th className="px-2.5 py-2.5 border-r-2 border-r-emerald-500/40 bg-emerald-950/40 text-emerald-200 min-w-[160px]">เลขที่บัญชี (Account No.)</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[190px]">User ID / เลขประจำตัว</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[240px]">ชื่อผู้จดทะเบียน / Entity</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[140px]">ประเทศผู้จดทะเบียน</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[320px]">ที่อยู่ผู้จดทะเบียน</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[230px]">อีเมล</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[190px]">เบอร์โทร</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[220px]">การชำระเงิน (Payment)</th>
+                <th className="px-2.5 py-2.5 border-r-2 border-r-emerald-500/40 bg-emerald-950/40 text-emerald-200 min-w-[220px]">เลขที่บัญชี (Account No.)</th>
                 {/* ข้อมูล Access IP ขั้นที่ 2 */}
-                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-sky-950/40 text-sky-200 min-w-[130px]">Access Service</th>
-                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-sky-950/40 text-sky-200 min-w-[165px]">Access วันเวลา (UTC+7)</th>
-                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-sky-950/40 text-sky-200 min-w-[145px]">Access IP</th>
-                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-sky-950/40 text-sky-200 min-w-[95px]">Access Port</th>
-                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-sky-950/40 text-sky-200 min-w-[115px]">Access ประเทศ</th>
-                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-sky-950/40 text-sky-200 min-w-[165px]">Access Network</th>
-                <th className="px-2.5 py-2.5 bg-sky-950/40 text-sky-200 min-w-[165px]">Access ISP</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-sky-950/40 text-sky-200 min-w-[170px]">Access Service</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-sky-950/40 text-sky-200 min-w-[200px]">Access วันเวลา (UTC+7)</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-sky-950/40 text-sky-200 min-w-[210px]">Access IP</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-sky-950/40 text-sky-200 min-w-[115px]">Access Port</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-sky-950/40 text-sky-200 min-w-[140px]">Access ประเทศ</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-sky-950/40 text-sky-200 min-w-[220px]">Access Network</th>
+                <th className="px-2.5 py-2.5 bg-sky-950/40 text-sky-200 min-w-[220px]">Access ISP</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#163066]">

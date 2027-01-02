@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import type { Hop2TrackingRow } from "@/app/api/intelligence/isp-replies/hop2/route";
 import { formatDateTimeDMY } from "@/lib/date-format";
+import { computeTextareaRows, formatTsvCell, parseExcelTsv, shouldHandleAsMatrixPaste } from "@/lib/excel-tsv";
 import CaseIdLinks from "./CaseIdLinks";
 
 interface Props {
@@ -347,7 +348,7 @@ export default function Hop2ExcelManagerView({ isAdmin, onOpenCaseDossier, onSav
       if (!row) continue;
       const cols: string[] = [];
       for (let cc = normRange.c1; cc <= normRange.c2; cc++) {
-        cols.push(getCellValue(row, HOP2_TEXT_FIELDS[cc]).replace(/[\t\r\n]+/g, " "));
+        cols.push(formatTsvCell(getCellValue(row, HOP2_TEXT_FIELDS[cc])));
       }
       lines.push(cols.join("\t"));
     }
@@ -375,9 +376,7 @@ export default function Hop2ExcelManagerView({ isAdmin, onOpenCaseDossier, onSav
 
   function pasteTsvAt(rawText: string, anchorRow: number, anchorCol: number) {
     if (!isAdmin || !rawText) return;
-    const rawRows = rawText.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
-    if (rawRows.length > 1 && rawRows[rawRows.length - 1] === "") rawRows.pop();
-    const matrix = rawRows.map((line) => line.split("\t"));
+    const matrix = parseExcelTsv(rawText);
     if (!matrix.length) return;
 
     const isSingleVal = matrix.length === 1 && matrix[0].length === 1;
@@ -421,14 +420,14 @@ export default function Hop2ExcelManagerView({ isAdmin, onOpenCaseDossier, onSav
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!isMultiSelected) return;
+      const activeEl = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
+      const isTextControl = activeEl?.tagName === "INPUT" || activeEl?.tagName === "TEXTAREA";
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") {
-        const activeEl = document.activeElement as HTMLInputElement | null;
-        if (activeEl?.tagName === "INPUT" && activeEl.selectionStart !== activeEl.selectionEnd) return;
+        if (isTextControl && activeEl.selectionStart !== activeEl.selectionEnd) return;
         e.preventDefault();
         copySelectedRange();
       } else if (e.key === "Delete" || e.key === "Backspace") {
-        const activeEl = document.activeElement as HTMLInputElement | null;
-        if (activeEl?.tagName === "INPUT") {
+        if (isTextControl) {
           if (activeEl.selectionStart === activeEl.selectionEnd && normRange && normRange.count > 1) {
             e.preventDefault();
             clearSelectedRange();
@@ -543,7 +542,9 @@ export default function Hop2ExcelManagerView({ isAdmin, onOpenCaseDossier, onSav
           d.hop2_letter_number, d.hop2_result,
           d.hop2_entity_user_id, d.hop2_entity_name, d.hop2_entity_country, d.hop2_entity_address,
           d.hop2_entity_email, d.hop2_entity_phone, d.hop2_entity_payment, d.hop2_entity_account_no,
-        ].join("\t")
+        ]
+          .map((v) => formatTsvCell(String(v ?? "")))
+          .join("\t")
       );
     }
     navigator.clipboard.writeText(lines.join("\n"));
@@ -623,14 +624,14 @@ export default function Hop2ExcelManagerView({ isAdmin, onOpenCaseDossier, onSav
 
     return (
       <td
-        className={`relative ${tdCls} ${selCls} select-none`}
+        className={`relative align-top ${tdCls} ${selCls} select-none`}
         onMouseEnter={() => {
           if (isDraggingFill) setFillEndRow(rowIdx);
           else if (isDraggingSelect) setCellRange((prev) => (prev ? { ...prev, endRow: rowIdx, endCol: colIdx } : null));
         }}
       >
-        <input
-          type="text"
+        <textarea
+          rows={computeTextareaRows(value)}
           autoComplete="off"
           disabled={!isAdmin}
           value={value}
@@ -668,17 +669,24 @@ export default function Hop2ExcelManagerView({ isAdmin, onOpenCaseDossier, onSav
           onPaste={(e) => {
             if (!isAdmin) return;
             const clip = e.clipboardData?.getData("text/plain") ?? "";
-            if (clip.includes("\t") || clip.includes("\n") || (normRange && normRange.count > 1)) {
+            if (shouldHandleAsMatrixPaste(clip, Boolean(normRange && normRange.count > 1))) {
               e.preventDefault();
               pasteTsvAt(clip, normRange ? normRange.r1 : rowIdx, normRange ? normRange.c1 : colIdx);
             }
+            // Otherwise let native textarea paste keep multi-line text inside this single cell
           }}
           onKeyDown={(e) => {
-            if (e.key === "Escape") setActiveSuggest(null);
+            if (e.key === "Escape") {
+              setActiveSuggest(null);
+            } else if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              setActiveSuggest(null);
+              e.currentTarget.blur();
+            }
           }}
           onBlur={() => setActiveSuggest(null)}
           placeholder={placeholder}
-          className={inputCls}
+          className={`${inputCls} block resize-y leading-snug min-h-[28px] whitespace-pre-wrap break-words`}
         />
         {isBottomRight && (
           <div
@@ -906,16 +914,16 @@ export default function Hop2ExcelManagerView({ isAdmin, onOpenCaseDossier, onSav
                 <th className="px-2 py-2.5 border-r border-[#1a346e] text-center text-emerald-300">ได้รับแล้ว</th>
                 <th className="px-2 py-2.5 border-r border-[#1a346e] text-center text-teal-300">ไม่ต้องขอต่อ</th>
                 {/* 10 Editable Excel Text Columns */}
-                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-amber-950/35 text-amber-200 min-w-[150px]">เลขหนังสือขอต่อ</th>
-                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-amber-950/35 text-amber-200 min-w-[185px]">ผลลัพธ์ / หมายเหตุ (Hop-2)</th>
-                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[145px]">User ID / เลขบัตร (ขั้นที่ 2)</th>
-                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[180px]">ชื่อผู้จดทะเบียน (ขั้นที่ 2)</th>
-                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[120px]">ประเทศ (ขั้นที่ 2)</th>
-                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[220px]">ที่อยู่ (ขั้นที่ 2)</th>
-                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[170px]">อีเมล (ขั้นที่ 2)</th>
-                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[135px]">เบอร์โทร (ขั้นที่ 2)</th>
-                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[160px]">การชำระเงิน (ขั้นที่ 2)</th>
-                <th className="px-2.5 py-2.5 bg-emerald-950/40 text-emerald-200 min-w-[160px]">เลขที่บัญชี (ขั้นที่ 2)</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-amber-950/35 text-amber-200 min-w-[190px]">เลขหนังสือขอต่อ</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-amber-950/35 text-amber-200 min-w-[260px]">ผลลัพธ์ / หมายเหตุ (Hop-2)</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[190px]">User ID / เลขบัตร (ขั้นที่ 2)</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[240px]">ชื่อผู้จดทะเบียน (ขั้นที่ 2)</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[140px]">ประเทศ (ขั้นที่ 2)</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[320px]">ที่อยู่ (ขั้นที่ 2)</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[230px]">อีเมล (ขั้นที่ 2)</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[190px]">เบอร์โทร (ขั้นที่ 2)</th>
+                <th className="px-2.5 py-2.5 border-r border-[#1a346e] bg-emerald-950/40 text-emerald-200 min-w-[220px]">การชำระเงิน (ขั้นที่ 2)</th>
+                <th className="px-2.5 py-2.5 bg-emerald-950/40 text-emerald-200 min-w-[220px]">เลขที่บัญชี (ขั้นที่ 2)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#163066]">
